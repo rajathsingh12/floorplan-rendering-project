@@ -153,7 +153,7 @@ export function Hero({ ready }: { ready: boolean }) {
         >
           Modern-Bali Wellness Hub
           <br />
-          <span className="text-brass">~₹5–6 Cr Target Envelope</span>
+          <span className="text-brass">₹3.23 Cr BOQ · 43.5%–91.1% Inv. ROI</span>
         </motion.div>
         <motion.button
           type="button"

@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
+  ArrowUpRight,
+  Building2,
   Check,
   CheckCircle2,
   Clock,
@@ -9,6 +11,8 @@ import {
   Layers,
   Package,
   Sparkles,
+  TrendingUp,
+  Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -16,22 +20,31 @@ import {
   ESTIMATE_SCHEDULES,
   FINANCIAL_DATA_STATUS,
   FINANCIAL_META,
+  INVESTOR_PROFIT_SHARE_PCT,
   NEXT_MILESTONES,
   OPTION_SUMMARIES,
+  OVERALL_ROI,
+  OWNER_PROFIT_SHARE_PCT,
+  SEGMENT_ROI_MAP,
   SHEET_TOTALS,
   SYNERGY_LOOP,
   formatInr,
   formatInrExact,
+  formatLakhs,
+  formatPct,
   getScheduleStats,
   type ComparisonViewMode,
   type EstimateSchedule,
+  type RoiCadence,
+  type RoiScenario,
+  type SegmentPnlMetrics,
 } from '../data/financials';
 import { hud } from '../lib/hud';
 import { EASE } from '../lib/motion';
 import { Eyebrow, MaskLine, Reveal } from './Primitives';
 import { SitePlan } from './SitePlan';
 
-const BASE_ZONES = ['cafe', 'salon', 'recovery', 'promenade', 'group-class', 'pilates', 'gym'];
+const BASE_ZONES = ['pool', 'cafe', 'salon', 'recovery', 'promenade', 'group-class', 'pilates', 'gym'];
 const FULL_ZONES = [
   'pool',
   'cafe',
@@ -44,10 +57,56 @@ const FULL_ZONES = [
   'gym',
 ];
 
+function formatCashByCadence(
+  metrics: SegmentPnlMetrics,
+  who: 'investor' | 'owner' | 'combined' | 'rev',
+  scenario: RoiScenario,
+  cadence: RoiCadence,
+): string {
+  const pick = (branch: SegmentPnlMetrics['lower']) => {
+    if (who === 'investor') {
+      return cadence === 'monthly' ? branch.investorMonthlyInr : branch.investorAnnualInr;
+    }
+    if (who === 'owner') {
+      return cadence === 'monthly' ? branch.ownerMonthlyInr : branch.ownerAnnualInr;
+    }
+    if (who === 'rev') {
+      return cadence === 'monthly' ? branch.monthlyRevInr : branch.annualRevInr;
+    }
+    return cadence === 'monthly' ? branch.distributableMonthlyInr : branch.distributableAnnualInr;
+  };
+
+  if (scenario === 'lower') return formatLakhs(pick(metrics.lower));
+  if (scenario === 'higher') return formatLakhs(pick(metrics.higher));
+  return `${formatLakhs(pick(metrics.lower))} – ${formatLakhs(pick(metrics.higher))}`;
+}
+
+function formatRoiByScenario(
+  lowPct: number,
+  highPct: number,
+  scenario: RoiScenario,
+): string {
+  if (scenario === 'lower') return formatPct(lowPct);
+  if (scenario === 'higher') return formatPct(highPct);
+  return `${formatPct(lowPct)} – ${formatPct(highPct)}`;
+}
+
+function formatPaybackByScenario(
+  lowMonths: number,
+  highMonths: number,
+  scenario: RoiScenario,
+): string {
+  if (scenario === 'lower') return `${lowMonths.toFixed(1)} mos`;
+  if (scenario === 'higher') return `${highMonths.toFixed(1)} mos`;
+  return `${highMonths.toFixed(1)} – ${lowMonths.toFixed(1)} mos`;
+}
+
 export function CaseSection() {
   const [activeScheduleId, setActiveScheduleId] = useState<EstimateSchedule['id']>('gym');
   const [groupFilter, setGroupFilter] = useState<'all' | 'equipment' | 'interior'>('all');
   const [expandAllRows, setExpandAllRows] = useState<boolean>(false);
+  const [scenario, setScenario] = useState<RoiScenario>('range');
+  const [cadence, setCadence] = useState<RoiCadence>('monthly');
   const [viewMode, setViewMode] = useState<ComparisonViewMode>('side-by-side');
   const [activeOption, setActiveOption] = useState<'base' | 'full'>('full');
   const [soloCase] = useState<boolean>(() => {
@@ -60,6 +119,7 @@ export function CaseSection() {
   const activeSchedule =
     ESTIMATE_SCHEDULES.find((s) => s.id === activeScheduleId) ?? ESTIMATE_SCHEDULES[0];
   const activeStats = getScheduleStats(activeSchedule);
+  const activeRoi = SEGMENT_ROI_MAP[activeSchedule.id];
   const maxItemInSchedule = Math.max(...activeSchedule.items.map((i) => i.amountInr), 1);
 
   const visibleItems = activeSchedule.items.filter((item) =>
@@ -80,6 +140,16 @@ export function CaseSection() {
   const optSummary = OPTION_SUMMARIES[activeOption];
   const equipPctGlobal = Math.round((SHEET_TOTALS.equipmentInr / SHEET_TOTALS.totalInr) * 100);
   const interiorPctGlobal = 100 - equipPctGlobal;
+  const cadenceSuffix = cadence === 'monthly' ? '/ mo' : '/ yr';
+  const altCadenceSuffix = cadence === 'monthly' ? '/ yr' : '/ mo';
+  const altCadence: RoiCadence = cadence === 'monthly' ? 'annual' : 'monthly';
+
+  // Full-envelope stress test at ₹5.50 Cr midpoint
+  const fullEnvelopeInr = 5_50_00_000;
+  const fullEnvInvRoiLow = (OVERALL_ROI.lower.investorAnnualInr / fullEnvelopeInr) * 100;
+  const fullEnvInvRoiHigh = (OVERALL_ROI.higher.investorAnnualInr / fullEnvelopeInr) * 100;
+  const fullEnvProjRoiLow = (OVERALL_ROI.lower.distributableAnnualInr / fullEnvelopeInr) * 100;
+  const fullEnvProjRoiHigh = (OVERALL_ROI.higher.distributableAnnualInr / fullEnvelopeInr) * 100;
 
   return (
     <section
@@ -92,39 +162,99 @@ export function CaseSection() {
       }
     >
       <div className="mx-auto max-w-[1440px]">
-        {/* Header */}
+        {/* =================================================================== */}
+        {/* CHAPTER HEADER + 4 EXECUTIVE ANCHOR CALLOUTS                        */}
+        {/* =================================================================== */}
         <div className="grid items-end gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-6">
             <Eyebrow index="09" className="text-brass">
-              The Investment Case // Itemized Estimates · Options · Roadmap
+              The Investment Case // Segment ROI · Investor &amp; Owner Returns · BOQ
             </Eyebrow>
-            <h2 className="display mt-4 text-[clamp(2.9rem,6.8vw,7.4rem)]">
-              <MaskLine>Disciplined scope.</MaskLine>
+            <h2 className="display mt-4 text-[clamp(2.9rem,6.4vw,7rem)]">
+              <MaskLine>Disciplined CapEx.</MaskLine>
               <MaskLine delay={0.1} className="italic text-brass">
-                Transparent CapEx.
+                Compounding returns.
               </MaskLine>
             </h2>
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-stone">
+              Synced cell-for-cell with{' '}
+              <code className="font-mono text-xs text-travertine">docs/estimates-updated.xlsx</code>:
+              five itemized operating verticals totaling{' '}
+              <span className="text-travertine">{FINANCIAL_META.loggedToDate}</span> (
+              {FINANCIAL_META.loggedExact}) paired with a transparent{' '}
+              <span className="text-brass">60% Investor / 40% Owner</span> profit-distribution model.
+            </p>
           </div>
 
-          <Reveal className="lg:col-span-5">
+          <Reveal className="lg:col-span-6">
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-[6px] border border-brass/40 bg-charcoal p-5">
-                <p className="eyebrow text-[9.5px] text-brass">Itemized in Sheet So Far</p>
-                <p className="display mt-1.5 text-4xl text-travertine md:text-[42px]">
-                  {FINANCIAL_META.loggedToDate}
+              {/* KPI 1: Investor ROI */}
+              <div className="rounded-[6px] border border-brass/50 bg-charcoal p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="eyebrow text-[9.5px] text-brass">Investor ROI (60% Share)</p>
+                  <span className="rounded-full bg-brass/15 px-2 py-0.5 font-mono text-[9.5px] text-brass">
+                    13.2–27.6 mo payback
+                  </span>
+                </div>
+                <p className="display mt-1.5 text-4xl text-travertine md:text-[40px]">
+                  {FINANCIAL_META.investorRoiRange}{' '}
+                  <span className="font-mono text-xs uppercase tracking-wider text-brass">p.a.</span>
                 </p>
                 <p className="mt-1.5 font-mono text-[10.5px] text-stone">
-                  {FINANCIAL_META.loggedExact} · {SHEET_TOTALS.lineItemCount} items
+                  {FINANCIAL_META.investorMonthlyRange} ·{' '}
+                  {formatInr(OVERALL_ROI.lower.investorAnnualInr)}–
+                  {formatInr(OVERALL_ROI.higher.investorAnnualInr)}/yr
                 </p>
               </div>
 
-              <div className="rounded-[6px] border hairline bg-basalt p-5">
-                <p className="eyebrow text-[9.5px] text-stone">Full Concept Envelope</p>
-                <p className="display mt-1.5 text-4xl text-brass md:text-[42px]">
-                  {FINANCIAL_META.targetEnvelope}
+              {/* KPI 2: Owner Return */}
+              <div className="rounded-[6px] border border-palm/45 bg-charcoal p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="eyebrow text-[9.5px] text-palm">Owner Return (40% Share)</p>
+                  <span className="rounded-full bg-palm/20 px-2 py-0.5 font-mono text-[9.5px] text-[#96C7A8]">
+                    + ₹5.5 L/mo rent
+                  </span>
+                </div>
+                <p className="display mt-1.5 text-4xl text-travertine md:text-[40px]">
+                  {FINANCIAL_META.ownerMonthlyRange}
                 </p>
                 <p className="mt-1.5 font-mono text-[10.5px] text-stone">
-                  {FINANCIAL_META.footprint} · {FINANCIAL_META.activeZones}
+                  {formatLakhs(OVERALL_ROI.lower.ownerAnnualInr)}–
+                  {formatInr(OVERALL_ROI.higher.ownerAnnualInr)}/yr ·{' '}
+                  {formatPct(OVERALL_ROI.lower.ownerCapexEqYieldPct)}–
+                  {formatPct(OVERALL_ROI.higher.ownerCapexEqYieldPct)} CapEx-eq.
+                </p>
+              </div>
+
+              {/* KPI 3: Overall Project ROI */}
+              <div className="rounded-[6px] border hairline bg-basalt p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="eyebrow text-[9.5px] text-stone">Overall Sanctuary ROI (100%)</p>
+                  <span className="font-mono text-[9.5px] text-brass">7.9–16.5 mo payback</span>
+                </div>
+                <p className="display mt-1.5 text-4xl text-brass md:text-[40px]">
+                  {FINANCIAL_META.projectRoiRange}{' '}
+                  <span className="font-mono text-xs uppercase tracking-wider text-stone">p.a.</span>
+                </p>
+                <p className="mt-1.5 font-mono text-[10.5px] text-stone">
+                  {formatLakhs(OVERALL_ROI.lower.distributableMonthlyInr)}–
+                  {formatLakhs(OVERALL_ROI.higher.distributableMonthlyInr)}/mo net distributable pool
+                </p>
+              </div>
+
+              {/* KPI 4: Itemized CapEx */}
+              <div className="rounded-[6px] border hairline bg-basalt p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="eyebrow text-[9.5px] text-stone">Itemized Setup CapEx</p>
+                  <span className="font-mono text-[9.5px] text-stone">
+                    {SHEET_TOTALS.lineItemCount} BOQ rows
+                  </span>
+                </div>
+                <p className="display mt-1.5 text-4xl text-travertine md:text-[40px]">
+                  {FINANCIAL_META.loggedToDate}
+                </p>
+                <p className="mt-1.5 font-mono text-[10.5px] text-stone">
+                  {FINANCIAL_META.loggedExact} · {FINANCIAL_META.targetEnvelope} master scope
                 </p>
               </div>
             </div>
@@ -132,21 +262,658 @@ export function CaseSection() {
         </div>
 
         {/* =================================================================== */}
-        {/* 01 // LIVE CAPEX ENVELOPE & ESTIMATES.XLSX BREAKDOWN EXPLORER       */}
+        {/* 01 // INVESTOR & OWNER RETURN ARCHITECTURE                          */}
         {/* =================================================================== */}
-        <div className="mt-16">
+        <div className="mt-20">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="eyebrow text-stone">
+                01 // STAKEHOLDER RETURN ARCHITECTURE (60% INVESTOR · 40% OWNER)
+              </p>
+              <h3 className="display mt-1.5 text-4xl md:text-5xl">
+                What the <em className="text-brass">Investor</em> &amp;{' '}
+                <em className="text-palm">Owner</em> receive.
+              </h3>
+            </div>
+
+            {/* Interactive Scenario & Cadence Controls */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div
+                role="tablist"
+                aria-label="Projection scenario selector"
+                className="inline-flex rounded-full border hairline bg-basalt p-1"
+              >
+                {(
+                  [
+                    { id: 'range', label: 'Range (Low → High)' },
+                    { id: 'lower', label: 'Lower Side' },
+                    { id: 'higher', label: 'Higher Side' },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={scenario === s.id}
+                    onClick={() => setScenario(s.id)}
+                    className={`rounded-full px-3.5 py-1.5 eyebrow text-[9px] transition-colors ${
+                      scenario === s.id
+                        ? 'bg-brass text-obsidian font-medium'
+                        : 'text-stone hover:text-travertine'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="Cashflow cadence selector"
+                className="inline-flex rounded-full border hairline bg-basalt p-1"
+              >
+                {(
+                  [
+                    { id: 'monthly', label: 'Monthly' },
+                    { id: 'annual', label: 'Annual (×12)' },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={cadence === c.id}
+                    onClick={() => setCadence(c.id)}
+                    className={`rounded-full px-3.5 py-1.5 eyebrow text-[9px] transition-colors ${
+                      cadence === c.id
+                        ? 'bg-travertine text-obsidian font-medium'
+                        : 'text-stone hover:text-travertine'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Side-by-Side Investor (60%) & Owner (40%) Monumental Cards */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-12">
+            {/* INVESTOR 60% PANEL */}
+            <div className="flex flex-col justify-between rounded-[6px] border border-brass/45 bg-charcoal p-6 md:p-8 lg:col-span-6">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b hairline pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brass/20 text-brass">
+                      <TrendingUp className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </span>
+                    <div>
+                      <p className="eyebrow text-[10px] text-brass">
+                        CAPITAL PARTNER // {INVESTOR_PROFIT_SHARE_PCT}% PROFIT SHARE
+                      </p>
+                      <p className="text-xs text-stone">
+                        Calculated against {FINANCIAL_META.loggedToDate} ({FINANCIAL_META.loggedExact}) setup CapEx
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-brass px-3 py-1 font-mono text-[10px] font-semibold text-obsidian">
+                    60% NET POOL
+                  </span>
+                </div>
+
+                {/* Primary Cash Return & ROI Row */}
+                <div className="mt-6 grid gap-5 sm:grid-cols-2">
+                  <div>
+                    <p className="eyebrow text-[9.5px] text-stone">
+                      Investor Net Payout ({cadence === 'monthly' ? 'Monthly' : 'Annual'})
+                    </p>
+                    <p className="display mt-1.5 text-4xl text-travertine md:text-5xl">
+                      {formatCashByCadence(OVERALL_ROI, 'investor', scenario, cadence)}
+                      <span className="ml-1.5 font-mono text-xs text-brass">{cadenceSuffix}</span>
+                    </p>
+                    <p className="mt-1 font-mono text-xs text-stone">
+                      Equiv. {formatCashByCadence(OVERALL_ROI, 'investor', scenario, altCadence)}{' '}
+                      {altCadenceSuffix}
+                    </p>
+                  </div>
+
+                  <div className="rounded-[5px] border border-brass/30 bg-obsidian/70 p-4">
+                    <p className="eyebrow text-[9.5px] text-brass">Annual Investor ROI</p>
+                    <p className="display mt-1 text-4xl text-brass md:text-[42px]">
+                      {formatRoiByScenario(
+                        OVERALL_ROI.lower.investorRoiPct,
+                        OVERALL_ROI.higher.investorRoiPct,
+                        scenario,
+                      )}
+                      <span className="ml-1 font-mono text-xs text-stone">p.a.</span>
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-travertine/85">
+                      Payback:{' '}
+                      <span className="text-brass">
+                        {formatPaybackByScenario(
+                          OVERALL_ROI.lower.investorPaybackMonths,
+                          OVERALL_ROI.higher.investorPaybackMonths,
+                          scenario,
+                        )}
+                      </span>{' '}
+                      ({OVERALL_ROI.higher.investorPaybackYears.toFixed(1)}–
+                      {OVERALL_ROI.lower.investorPaybackYears.toFixed(1)} yrs)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Per-Segment Investor Cashflow Breakdown (Matches Sheet Rows 64-70) */}
+                <div className="mt-6">
+                  <div className="flex items-center justify-between eyebrow text-[9.5px] text-stone">
+                    <span>INVESTOR PAYOUT BY SEGMENT (SHEET ROWS 64–70)</span>
+                    <span className="text-brass">60% OF EACH VERTICAL</span>
+                  </div>
+
+                  <div className="mt-3 space-y-2">
+                    {ESTIMATE_SCHEDULES.map((s) => {
+                      const m = SEGMENT_ROI_MAP[s.id];
+                      const sharePct =
+                        (m.higher.investorMonthlyInr / OVERALL_ROI.higher.investorMonthlyInr) * 100;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => selectSchedule(s)}
+                          className="group w-full rounded-[4px] border border-travertine/8 bg-obsidian/55 px-3.5 py-2 text-left transition-colors hover:border-brass/40"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2">
+                              <span
+                                style={{ backgroundColor: s.accent }}
+                                className="h-2 w-2 rounded-full"
+                              />
+                              <span className="font-medium text-travertine group-hover:text-brass">
+                                {s.shortTitle}
+                              </span>
+                              <span className="font-mono text-[10px] text-stone">
+                                ({formatRoiByScenario(m.lower.investorRoiPct, m.higher.investorRoiPct, scenario)} ROI)
+                              </span>
+                            </div>
+                            <span className="font-mono text-xs font-medium text-brass">
+                              {formatCashByCadence(m, 'investor', scenario, cadence)} {cadenceSuffix}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-basalt">
+                            <div
+                              style={{ width: `${Math.max(4, sharePct)}%`, backgroundColor: s.accent }}
+                              className="h-full rounded-full"
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* 3-Year Cumulative Investor Multiple Footer */}
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t hairline pt-4 font-mono text-xs">
+                <span className="text-stone">36-Month Cumulative Investor Distributions:</span>
+                <span className="font-semibold text-travertine">
+                  {scenario === 'lower'
+                    ? `${formatInr(OVERALL_ROI.lower.investor3YrInr)} (${OVERALL_ROI.lower.investor3YrMoic.toFixed(2)}× CapEx)`
+                    : scenario === 'higher'
+                      ? `${formatInr(OVERALL_ROI.higher.investor3YrInr)} (${OVERALL_ROI.higher.investor3YrMoic.toFixed(2)}× CapEx)`
+                      : `${formatInr(OVERALL_ROI.lower.investor3YrInr)} – ${formatInr(OVERALL_ROI.higher.investor3YrInr)} (${OVERALL_ROI.lower.investor3YrMoic.toFixed(2)}×–${OVERALL_ROI.higher.investor3YrMoic.toFixed(2)}×)`}
+                </span>
+              </div>
+            </div>
+
+            {/* OWNER 40% PANEL */}
+            <div className="flex flex-col justify-between rounded-[6px] border border-palm/45 bg-charcoal p-6 md:p-8 lg:col-span-6">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b hairline pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-palm/20 text-[#96C7A8]">
+                      <Building2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </span>
+                    <div>
+                      <p className="eyebrow text-[10px] text-[#96C7A8]">
+                        ROOFTOP &amp; OPERATING OWNER // {OWNER_PROFIT_SHARE_PCT}% PROFIT SHARE
+                      </p>
+                      <p className="text-xs text-stone">
+                        Sweat, brand &amp; rooftop equity share — plus embedded monthly rent in OpEx
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-palm px-3 py-1 font-mono text-[10px] font-semibold text-obsidian">
+                    40% NET POOL
+                  </span>
+                </div>
+
+                {/* Primary Cash Return & Yield Row */}
+                <div className="mt-6 grid gap-5 sm:grid-cols-2">
+                  <div>
+                    <p className="eyebrow text-[9.5px] text-stone">
+                      Owner Profit Share ({cadence === 'monthly' ? 'Monthly' : 'Annual'})
+                    </p>
+                    <p className="display mt-1.5 text-4xl text-travertine md:text-5xl">
+                      {formatCashByCadence(OVERALL_ROI, 'owner', scenario, cadence)}
+                      <span className="ml-1.5 font-mono text-xs text-[#96C7A8]">{cadenceSuffix}</span>
+                    </p>
+                    <p className="mt-1 font-mono text-xs text-stone">
+                      Equiv. {formatCashByCadence(OVERALL_ROI, 'owner', scenario, altCadence)}{' '}
+                      {altCadenceSuffix}
+                    </p>
+                  </div>
+
+                  <div className="rounded-[5px] border border-palm/35 bg-obsidian/70 p-4">
+                    <p className="eyebrow text-[9.5px] text-[#96C7A8]">
+                      Owner Return on Project CapEx
+                    </p>
+                    <p className="display mt-1 text-4xl text-[#96C7A8] md:text-[42px]">
+                      {formatRoiByScenario(
+                        OVERALL_ROI.lower.ownerCapexEqYieldPct,
+                        OVERALL_ROI.higher.ownerCapexEqYieldPct,
+                        scenario,
+                      )}
+                      <span className="ml-1 font-mono text-xs text-stone">eq. p.a.</span>
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-travertine/85">
+                      ₹0 CapEx outlay (or{' '}
+                      <span className="text-[#96C7A8]">{FINANCIAL_META.projectRoiRange}</span> ROI if co-funded 60/40)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Per-Segment Owner Cashflow Breakdown (Matches Sheet Rows 75-83) */}
+                <div className="mt-6">
+                  <div className="flex items-center justify-between eyebrow text-[9.5px] text-stone">
+                    <span>OWNER PAYOUT BY SEGMENT (SHEET ROWS 75–83)</span>
+                    <span className="text-[#96C7A8]">40% OF EACH VERTICAL</span>
+                  </div>
+
+                  <div className="mt-3 space-y-2">
+                    {ESTIMATE_SCHEDULES.map((s) => {
+                      const m = SEGMENT_ROI_MAP[s.id];
+                      const sharePct =
+                        (m.higher.ownerMonthlyInr / OVERALL_ROI.higher.ownerMonthlyInr) * 100;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => selectSchedule(s)}
+                          className="group w-full rounded-[4px] border border-travertine/8 bg-obsidian/55 px-3.5 py-2 text-left transition-colors hover:border-palm/50"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2">
+                              <span
+                                style={{ backgroundColor: s.accent }}
+                                className="h-2 w-2 rounded-full"
+                              />
+                              <span className="font-medium text-travertine group-hover:text-[#96C7A8]">
+                                {s.shortTitle}
+                              </span>
+                              <span className="font-mono text-[10px] text-stone">
+                                ({formatRoiByScenario(m.lower.ownerCapexEqYieldPct, m.higher.ownerCapexEqYieldPct, scenario)} eq.)
+                              </span>
+                            </div>
+                            <span className="font-mono text-xs font-medium text-[#96C7A8]">
+                              {formatCashByCadence(m, 'owner', scenario, cadence)} {cadenceSuffix}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-basalt">
+                            <div
+                              style={{ width: `${Math.max(4, sharePct)}%` }}
+                              className="h-full rounded-full bg-palm"
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Embedded Landlord Rent + 3-Year Cumulative Footer */}
+              <div className="mt-6 space-y-2 border-t hairline pt-4 font-mono text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-stone">
+                    + Embedded Building Rent in OpEx (Gym ₹4L + Salon ₹1.5L):
+                  </span>
+                  <span className="text-[#96C7A8]">
+                    {cadence === 'monthly'
+                      ? `${formatLakhs(OVERALL_ROI.embeddedRentMonthlyInr)} / mo`
+                      : `${formatLakhs(OVERALL_ROI.embeddedRentMonthlyInr * 12)} / yr`}{' '}
+                    prior to split
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-stone">36-Month Cumulative Owner Profit Share:</span>
+                  <span className="font-semibold text-travertine">
+                    {scenario === 'lower'
+                      ? formatInr(OVERALL_ROI.lower.owner3YrInr)
+                      : scenario === 'higher'
+                        ? formatInr(OVERALL_ROI.higher.owner3YrInr)
+                        : `${formatInr(OVERALL_ROI.lower.owner3YrInr)} – ${formatInr(OVERALL_ROI.higher.owner3YrInr)}`}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Unified 100% Sanctuary Return & Envelope Stress-Test Strip */}
+          <div className="mt-5 rounded-[6px] border hairline bg-basalt p-5 md:p-6">
+            <div className="grid items-center gap-6 lg:grid-cols-12">
+              <div className="lg:col-span-8">
+                <div className="flex flex-wrap items-center gap-2 eyebrow text-[10px] text-brass">
+                  <Users className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>OVERALL SANCTUARY CASHFLOW WATERFALL (100% COMBINED POOL)</span>
+                </div>
+                <div className="mt-3 grid gap-4 sm:grid-cols-4">
+                  <div>
+                    <p className="eyebrow text-[9px] text-stone">Gross Revenue</p>
+                    <p className="mt-1 font-mono text-sm font-medium text-travertine">
+                      {formatCashByCadence(OVERALL_ROI, 'rev', scenario, cadence)} {cadenceSuffix}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="eyebrow text-[9px] text-stone">Listed Fixed OpEx</p>
+                    <p className="mt-1 font-mono text-sm text-stone">
+                      {cadence === 'monthly'
+                        ? `${formatLakhs(OVERALL_ROI.monthlyOpexInr)} / mo`
+                        : `${formatInr(OVERALL_ROI.annualOpexInr)} / yr`}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="eyebrow text-[9px] text-stone">Net Distributable (100%)</p>
+                    <p className="mt-1 font-mono text-sm font-semibold text-brass">
+                      {formatCashByCadence(OVERALL_ROI, 'combined', scenario, cadence)}{' '}
+                      {cadenceSuffix}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="eyebrow text-[9px] text-stone">Overall Project ROI</p>
+                    <p className="mt-1 font-mono text-sm font-semibold text-[#96C7A8]">
+                      {formatRoiByScenario(
+                        OVERALL_ROI.lower.projectRoiPct,
+                        OVERALL_ROI.higher.projectRoiPct,
+                        scenario,
+                      )}{' '}
+                      p.a. ({formatPaybackByScenario(OVERALL_ROI.lower.projectPaybackMonths, OVERALL_ROI.higher.projectPaybackMonths, scenario)})
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-[5px] border border-brass/25 bg-obsidian/70 p-4 lg:col-span-4">
+                <p className="eyebrow text-[9px] text-brass">
+                  STRESS TEST // ON ₹5.50 CR FULL MASTER ENVELOPE
+                </p>
+                <p className="mt-1.5 text-xs leading-relaxed text-stone">
+                  Even after adding ₹2.27 Cr for rooftop civil pavilions &amp; sky track, Investor ROI holds at{' '}
+                  <span className="font-mono text-travertine">
+                    {formatPct(fullEnvInvRoiLow)}–{formatPct(fullEnvInvRoiHigh)} p.a.
+                  </span>{' '}
+                  and Overall Project ROI at{' '}
+                  <span className="font-mono text-brass">
+                    {formatPct(fullEnvProjRoiLow)}–{formatPct(fullEnvProjRoiHigh)} p.a.
+                  </span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* 02 // PER-SEGMENT ROI → OVERALL ROI ARCHITECTURAL MATRIX            */}
+        {/* =================================================================== */}
+        <div className="mt-24">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="eyebrow text-stone">
+                02 // PER-SEGMENT ROI &amp; OVERALL SANCTUARY ROLLUP
+              </p>
+              <h3 className="display mt-1.5 text-4xl md:text-5xl">
+                Segment-by-segment <em className="text-brass">ROI</em> ledger.
+              </h3>
+            </div>
+            <p className="font-mono text-xs text-stone">
+              Click any segment row to inspect its unit formulas, OpEx &amp; BOQ below
+            </p>
+          </div>
+
+          <div className="mt-5 overflow-x-auto rounded-[6px] border hairline bg-basalt">
+            <table className="w-full min-w-[960px] border-collapse text-left">
+              <thead>
+                <tr className="border-b hairline bg-charcoal eyebrow text-[9.5px] text-stone">
+                  <th className="py-3.5 pl-5 pr-3">Segment</th>
+                  <th className="px-3 py-3.5">Setup CapEx</th>
+                  <th className="px-3 py-3.5">Gross Rev ({cadenceSuffix})</th>
+                  <th className="px-3 py-3.5">Fixed OpEx ({cadenceSuffix})</th>
+                  <th className="px-3 py-3.5 text-brass">Investor Return (60%) &amp; ROI</th>
+                  <th className="px-3 py-3.5 text-[#96C7A8]">Owner Return (40%) &amp; Yield</th>
+                  <th className="py-3.5 pl-3 pr-5 text-right">Overall Segment ROI (100%)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-travertine/10 text-xs">
+                {ESTIMATE_SCHEDULES.map((s) => {
+                  const m = SEGMENT_ROI_MAP[s.id];
+                  const isSelected = s.id === activeSchedule.id;
+                  const barScale = Math.min(100, Math.round((m.higher.projectRoiPct / 420) * 100));
+                  return (
+                    <tr
+                      key={s.id}
+                      onClick={() => selectSchedule(s)}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected ? 'bg-brass/[0.11]' : 'hover:bg-charcoal/70'
+                      }`}
+                    >
+                      <td className="py-4 pl-5 pr-3 align-top">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[10.5px] text-brass">{s.code}</span>
+                          <span className="text-sm font-medium text-travertine">{s.title}</span>
+                          <ArrowUpRight
+                            className={`h-3.5 w-3.5 transition-opacity ${
+                              isSelected ? 'text-brass opacity-100' : 'text-stone opacity-40'
+                            }`}
+                            strokeWidth={1.5}
+                          />
+                        </div>
+                        <p className="mt-0.5 pl-6 text-[11px] text-stone">{s.wing}</p>
+                      </td>
+
+                      <td className="px-3 py-4 align-top font-mono">
+                        <p className="text-xs font-semibold text-travertine">
+                          {formatInr(m.setupInr)}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-stone">
+                          {m.capexSharePct.toFixed(1)}% of CapEx
+                        </p>
+                      </td>
+
+                      <td className="px-3 py-4 align-top font-mono">
+                        <p className="text-xs text-travertine">
+                          {formatCashByCadence(m, 'rev', scenario, cadence)}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-stone">
+                          {s.revenueDrivers.length === 1
+                            ? s.revenueDrivers[0].unitPricing
+                            : 'Memberships + PT + Pilates'}
+                        </p>
+                      </td>
+
+                      <td className="px-3 py-4 align-top font-mono">
+                        <p className="text-xs text-stone">
+                          {cadence === 'monthly'
+                            ? formatLakhs(m.monthlyOpexInr)
+                            : formatInr(m.annualOpexInr)}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-stone/80">
+                          {m.reserveBufferMonthlyInr > 0
+                            ? '+ ₹8 L/mo incentives/res.'
+                            : `${s.opexItems.length} sheet lines`}
+                        </p>
+                      </td>
+
+                      <td className="px-3 py-4 align-top font-mono">
+                        <p className="text-xs font-semibold text-brass">
+                          {formatCashByCadence(m, 'investor', scenario, cadence)} {cadenceSuffix}
+                        </p>
+                        <p className="mt-0.5 text-[10.5px] text-travertine/90">
+                          {formatRoiByScenario(m.lower.investorRoiPct, m.higher.investorRoiPct, scenario)}{' '}
+                          p.a. ·{' '}
+                          <span className="text-stone">
+                            {formatPaybackByScenario(
+                              m.lower.investorPaybackMonths,
+                              m.higher.investorPaybackMonths,
+                              scenario,
+                            )}
+                          </span>
+                        </p>
+                      </td>
+
+                      <td className="px-3 py-4 align-top font-mono">
+                        <p className="text-xs font-semibold text-[#96C7A8]">
+                          {formatCashByCadence(m, 'owner', scenario, cadence)} {cadenceSuffix}
+                        </p>
+                        <p className="mt-0.5 text-[10.5px] text-stone">
+                          {formatRoiByScenario(
+                            m.lower.ownerCapexEqYieldPct,
+                            m.higher.ownerCapexEqYieldPct,
+                            scenario,
+                          )}{' '}
+                          CapEx-eq.
+                        </p>
+                      </td>
+
+                      <td className="py-4 pl-3 pr-5 text-right align-top font-mono">
+                        <p className="text-xs font-semibold text-travertine">
+                          {formatRoiByScenario(
+                            m.lower.projectRoiPct,
+                            m.higher.projectRoiPct,
+                            scenario,
+                          )}{' '}
+                          <span className="text-[10px] text-brass">p.a.</span>
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-stone">
+                          Pool: {formatCashByCadence(m, 'combined', scenario, cadence)} {cadenceSuffix}
+                        </p>
+                        <div className="ml-auto mt-1.5 h-1.5 w-28 overflow-hidden rounded-full bg-obsidian">
+                          <div
+                            style={{ width: `${Math.max(10, barScale)}%`, backgroundColor: s.accent }}
+                            className="h-full rounded-full"
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+
+              {/* OVERALL SANCTUARY Σ FOOTER ROW */}
+              <tfoot>
+                <tr className="border-t-2 border-brass/50 bg-charcoal font-mono text-xs">
+                  <td className="py-4 pl-5 pr-3 align-top">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-brass px-1.5 py-0.5 text-[10px] font-bold text-obsidian">
+                        Σ
+                      </span>
+                      <span className="font-sans text-sm font-semibold text-travertine">
+                        Overall Sanctuary ROI (All 5 Segments)
+                      </span>
+                    </div>
+                    <p className="mt-0.5 pl-7 font-sans text-[11px] text-stone">
+                      Exact match to sheet summary rows 62–83 (₹11.73L–₹24.54L Inv · ₹7.82L–₹16.36L Owner)
+                    </p>
+                  </td>
+
+                  <td className="px-3 py-4 align-top">
+                    <p className="font-semibold text-travertine">{FINANCIAL_META.loggedToDate}</p>
+                    <p className="mt-0.5 text-[10px] text-stone">100% ({FINANCIAL_META.loggedExact})</p>
+                  </td>
+
+                  <td className="px-3 py-4 align-top">
+                    <p className="text-travertine">
+                      {formatCashByCadence(OVERALL_ROI, 'rev', scenario, cadence)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-stone">5 active engines</p>
+                  </td>
+
+                  <td className="px-3 py-4 align-top">
+                    <p className="text-stone">
+                      {cadence === 'monthly'
+                        ? formatLakhs(OVERALL_ROI.monthlyOpexInr)
+                        : formatInr(OVERALL_ROI.annualOpexInr)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-stone">Incl. ₹5.5 L/mo rent</p>
+                  </td>
+
+                  <td className="px-3 py-4 align-top">
+                    <p className="text-sm font-semibold text-brass">
+                      {formatCashByCadence(OVERALL_ROI, 'investor', scenario, cadence)} {cadenceSuffix}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-brass">
+                      {formatRoiByScenario(
+                        OVERALL_ROI.lower.investorRoiPct,
+                        OVERALL_ROI.higher.investorRoiPct,
+                        scenario,
+                      )}{' '}
+                      ROI ·{' '}
+                      {formatPaybackByScenario(
+                        OVERALL_ROI.lower.investorPaybackMonths,
+                        OVERALL_ROI.higher.investorPaybackMonths,
+                        scenario,
+                      )}
+                    </p>
+                  </td>
+
+                  <td className="px-3 py-4 align-top">
+                    <p className="text-sm font-semibold text-[#96C7A8]">
+                      {formatCashByCadence(OVERALL_ROI, 'owner', scenario, cadence)} {cadenceSuffix}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#96C7A8]">
+                      {formatRoiByScenario(
+                        OVERALL_ROI.lower.ownerCapexEqYieldPct,
+                        OVERALL_ROI.higher.ownerCapexEqYieldPct,
+                        scenario,
+                      )}{' '}
+                      CapEx-eq.
+                    </p>
+                  </td>
+
+                  <td className="py-4 pl-3 pr-5 text-right align-top">
+                    <p className="text-sm font-semibold text-travertine">
+                      {formatRoiByScenario(
+                        OVERALL_ROI.lower.projectRoiPct,
+                        OVERALL_ROI.higher.projectRoiPct,
+                        scenario,
+                      )}{' '}
+                      <span className="text-brass">p.a.</span>
+                    </p>
+                    <p className="mt-0.5 text-[10.5px] text-brass">
+                      {formatCashByCadence(OVERALL_ROI, 'combined', scenario, cadence)} {cadenceSuffix}
+                    </p>
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* 03 // DEPARTMENTAL UNIT ECONOMICS, OPEX & ITEMIZED BOQ EXPLORER     */}
+        {/* =================================================================== */}
+        <div className="mt-24">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="eyebrow text-stone">01 // DEPARTMENTAL FIT-OUT &amp; EQUIPMENT LEDGER</p>
+              <p className="eyebrow text-stone">
+                03 // DEPARTMENTAL UNIT ECONOMICS, OPEX &amp; CAPEX BOQ
+              </p>
               <h3 className="display mt-1.5 text-4xl md:text-5xl">
-                Itemized <em className="text-brass">estimates.xlsx</em> schedule.
+                Itemized <em className="text-brass">estimates-updated.xlsx</em> explorer.
               </h3>
             </div>
 
             <div className="inline-flex items-center gap-2 rounded-full border border-brass/35 bg-charcoal px-3.5 py-1.5 eyebrow text-[9px] text-brass">
               <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" strokeWidth={1.25} />
               <span>
-                {SHEET_TOTALS.lineItemCount} LINE ITEMS SYNCED · MORE ENTRIES IN PROGRESS
+                {SHEET_TOTALS.lineItemCount} CAPEX ITEMS · 5 P&amp;L SCHEDULES SYNCED
               </span>
             </div>
           </div>
@@ -155,18 +922,16 @@ export function CaseSection() {
           <div className="mt-6 rounded-[6px] border hairline bg-basalt p-5 md:p-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-center gap-2 eyebrow text-[10px] text-travertine">
-                <span>CAPEX ALLOCATION AGAINST ₹5–6 CR TARGET ENVELOPE</span>
+                <span>ITEMIZED SETUP CAPEX AGAINST ₹5–6 CR MASTER ENVELOPE</span>
               </div>
               <span className="font-mono text-xs text-brass">
-                ~{SHEET_TOTALS.loggedPctOfEnvelope}% ITEMIZED TO DATE ({FINANCIAL_META.loggedExact})
+                ~{SHEET_TOTALS.loggedPctOfEnvelope}% ITEMIZED ({FINANCIAL_META.loggedExact})
               </span>
             </div>
 
-            {/* Multi-segment bar */}
             <div className="mt-3 flex h-3.5 w-full overflow-hidden rounded-full border hairline bg-obsidian p-0.5">
               {ESTIMATE_SCHEDULES.map((s) => {
                 const st = SHEET_TOTALS.byId[s.id];
-                // Share of ₹5.5 Cr midpoint envelope
                 const widthPct = Math.max(1.2, (st.totalInr / 5_50_00_000) * 100);
                 return (
                   <button
@@ -185,46 +950,45 @@ export function CaseSection() {
                     'repeating-linear-gradient(135deg, rgba(200,162,100,0.18) 0px, rgba(200,162,100,0.18) 6px, transparent 6px, transparent 12px)',
                 }}
                 className="h-full flex-1 rounded-r-full"
-                title="Remaining headroom for Rooftop Civil, Pilates Fleet, Pool & Sky Track"
+                title="Remaining headroom for Rooftop Civil Shell & 2-Lane Sky Track"
               />
             </div>
 
-            {/* Legend & Split Metrics */}
             <div className="mt-4 grid gap-4 border-t hairline pt-4 sm:grid-cols-3">
               <div>
-                <p className="eyebrow text-[9px] text-stone">Machines, Gear &amp; Opening Stock</p>
+                <p className="eyebrow text-[9px] text-stone">Machines, Pool, Modalities &amp; Stock</p>
                 <p className="mt-1 font-mono text-sm text-travertine">
                   {formatInr(SHEET_TOTALS.equipmentInr)}{' '}
-                  <span className="text-xs text-brass">({equipPctGlobal}% of logged)</span>
+                  <span className="text-xs text-brass">({equipPctGlobal}% of setup)</span>
                 </p>
               </div>
               <div>
                 <p className="eyebrow text-[9px] text-stone">Interior, Flooring, HVAC &amp; MEP</p>
                 <p className="mt-1 font-mono text-sm text-travertine">
                   {formatInr(SHEET_TOTALS.interiorInr)}{' '}
-                  <span className="text-xs text-stone">({interiorPctGlobal}% of logged)</span>
+                  <span className="text-xs text-stone">({interiorPctGlobal}% of setup)</span>
                 </p>
               </div>
               <div>
-                <p className="eyebrow text-[9px] text-stone">Remaining Civil &amp; Flagship Headroom</p>
+                <p className="eyebrow text-[9px] text-stone">Remaining Civil Shell &amp; Sky Track</p>
                 <p className="mt-1 font-mono text-sm text-brass">
                   {SHEET_TOTALS.remainingEnvelopeRange}{' '}
-                  <span className="text-xs text-stone">(Sheet entries ongoing)</span>
+                  <span className="text-xs text-stone">(Master envelope headroom)</span>
                 </p>
               </div>
             </div>
           </div>
 
-          {/* 4 Interactive Department Selector Cards */}
+          {/* 5 Interactive Department Selector Cards */}
           <div
             role="tablist"
             aria-label="Estimate schedules from spreadsheet"
-            className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
           >
             {ESTIMATE_SCHEDULES.map((s) => {
               const st = SHEET_TOTALS.byId[s.id];
+              const m = SEGMENT_ROI_MAP[s.id];
               const active = s.id === activeSchedule.id;
-              const shareOfLogged = ((st.totalInr / SHEET_TOTALS.totalInr) * 100).toFixed(1);
               return (
                 <button
                   key={s.id}
@@ -241,34 +1005,30 @@ export function CaseSection() {
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[10px] text-brass">
-                        DEPT {s.code} // {s.sheetTab.toUpperCase()}
+                        {s.code} // {s.sheetTab.toUpperCase()}
                       </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[9px] ${
-                          s.status === 'LOGGED'
-                            ? 'bg-palm/25 text-[#8BC49E]'
-                            : 'bg-brass/15 text-brass'
-                        }`}
-                      >
-                        {s.status === 'LOGGED' ? (
-                          <CheckCircle2 className="h-2.5 w-2.5" strokeWidth={1.5} />
-                        ) : (
-                          <Clock className="h-2.5 w-2.5" strokeWidth={1.5} />
-                        )}
-                        {s.status === 'LOGGED' ? 'LOGGED' : 'PARTIAL'}
+                      <span className="inline-flex items-center gap-1 rounded-full bg-palm/25 px-2 py-0.5 font-mono text-[8.5px] text-[#8BC49E]">
+                        <CheckCircle2 className="h-2.5 w-2.5" strokeWidth={1.5} />
+                        SYNCED
                       </span>
                     </div>
 
-                    <h4 className="display mt-2 text-2xl text-travertine">{s.title}</h4>
+                    <h4 className="display mt-2 text-2xl text-travertine">{s.shortTitle}</h4>
                   </div>
 
-                  <div className="mt-4 border-t hairline pt-3">
+                  <div className="mt-4 space-y-1.5 border-t hairline pt-3 font-mono">
                     <div className="flex items-baseline justify-between">
-                      <span className="font-mono text-lg font-medium text-travertine">
+                      <span className="text-base font-medium text-travertine">
                         {formatInr(st.totalInr)}
                       </span>
-                      <span className="font-mono text-[10px] text-stone">
-                        {st.itemCount} items · {shareOfLogged}%
+                      <span className="text-[10px] text-stone">{st.itemCount} items</span>
+                    </div>
+                    <div className="flex items-baseline justify-between text-[10px]">
+                      <span className="text-brass">
+                        Inv: {formatPct(m.lower.investorRoiPct)}–{formatPct(m.higher.investorRoiPct)}
+                      </span>
+                      <span className="text-[#96C7A8]">
+                        {formatLakhs(m.lower.ownerMonthlyInr)}–{formatLakhs(m.higher.ownerMonthlyInr)} Own
                       </span>
                     </div>
                   </div>
@@ -277,7 +1037,7 @@ export function CaseSection() {
             })}
           </div>
 
-          {/* Active Department Deep-Dive Ledger */}
+          {/* Active Department Deep-Dive: Left (Unit Economics + OpEx + Split) & Right (Itemized CapEx) */}
           <AnimatePresence mode="wait">
             <motion.div
               key={activeSchedule.id}
@@ -287,8 +1047,8 @@ export function CaseSection() {
               transition={{ duration: 0.32, ease: EASE }}
               className="mt-5 grid gap-6 lg:grid-cols-12"
             >
-              {/* Left Column: Department Architecture, Split & Pending Sheet Scope */}
-              <div className="flex flex-col justify-between rounded-[6px] border hairline bg-charcoal p-6 lg:col-span-4">
+              {/* Left Column (5 cols): Segment ROI, Revenue Formulas & Monthly OpEx */}
+              <div className="flex flex-col justify-between gap-5 rounded-[6px] border hairline bg-charcoal p-6 lg:col-span-5">
                 <div>
                   <div className="flex items-center justify-between eyebrow text-[9.5px] text-stone">
                     <span className="text-brass">SHEET COLUMN: {activeSchedule.sheetTab}</span>
@@ -298,56 +1058,119 @@ export function CaseSection() {
                   <h4 className="display mt-2 text-3xl text-travertine md:text-4xl">
                     {activeSchedule.title}
                   </h4>
-                  <p className="mt-2.5 text-xs leading-relaxed text-stone">
+                  <p className="mt-2 text-xs leading-relaxed text-stone">
                     {activeSchedule.summary}
                   </p>
 
-                  {/* Subtotal Callout */}
-                  <div className="mt-5 rounded-[5px] border hairline bg-obsidian/70 p-4">
-                    <div className="flex items-baseline justify-between">
-                      <span className="eyebrow text-[9.5px] text-stone">Department Subtotal</span>
-                      <span className="font-mono text-[10px] text-brass">
-                        {activeStats.itemCount} LINE ITEMS
+                  {/* Segment Stakeholder Return Box */}
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-[5px] border border-brass/35 bg-obsidian/75 p-3.5">
+                      <p className="eyebrow text-[8.5px] text-brass">Investor (60% Share)</p>
+                      <p className="mt-1 font-mono text-sm font-semibold text-travertine">
+                        {formatCashByCadence(activeRoi, 'investor', scenario, cadence)}{' '}
+                        {cadenceSuffix}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10.5px] text-brass">
+                        {formatRoiByScenario(
+                          activeRoi.lower.investorRoiPct,
+                          activeRoi.higher.investorRoiPct,
+                          scenario,
+                        )}{' '}
+                        ROI ·{' '}
+                        {formatPaybackByScenario(
+                          activeRoi.lower.investorPaybackMonths,
+                          activeRoi.higher.investorPaybackMonths,
+                          scenario,
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="rounded-[5px] border border-palm/35 bg-obsidian/75 p-3.5">
+                      <p className="eyebrow text-[8.5px] text-[#96C7A8]">Owner (40% Share)</p>
+                      <p className="mt-1 font-mono text-sm font-semibold text-travertine">
+                        {formatCashByCadence(activeRoi, 'owner', scenario, cadence)}{' '}
+                        {cadenceSuffix}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10.5px] text-[#96C7A8]">
+                        {formatRoiByScenario(
+                          activeRoi.lower.ownerCapexEqYieldPct,
+                          activeRoi.higher.ownerCapexEqYieldPct,
+                          scenario,
+                        )}{' '}
+                        CapEx-eq. yield
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Unit Revenue Drivers from Excel */}
+                  <div className="mt-5 rounded-[5px] border hairline bg-obsidian/65 p-4">
+                    <div className="flex items-center justify-between eyebrow text-[9px] text-brass">
+                      <span>MONTHLY REVENUE FORMULAS (SHEET)</span>
+                      <span>
+                        {formatLakhs(activeRoi.lower.monthlyRevInr)} →{' '}
+                        {formatLakhs(activeRoi.higher.monthlyRevInr)}/mo
                       </span>
                     </div>
-                    <p className="display mt-1 text-4xl text-brass">
-                      {formatInr(activeStats.totalInr)}
-                    </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-stone">
-                      Exact: {formatInrExact(activeStats.totalInr)}
-                    </p>
-
-                    {/* Equipment vs Interior Bar */}
-                    <div className="mt-4">
-                      <div className="flex justify-between font-mono text-[10px]">
-                        <span className="text-travertine">
-                          Equipment: {formatInr(activeStats.equipmentInr)} ({activeStats.equipmentPct}%)
-                        </span>
-                        <span className="text-stone">
-                          Interior: {formatInr(activeStats.interiorInr)} ({activeStats.interiorPct}%)
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-basalt">
-                        <div
-                          style={{ width: `${activeStats.equipmentPct}%` }}
-                          className="bg-brass"
-                        />
-                        <div
-                          style={{ width: `${activeStats.interiorPct}%` }}
-                          className="bg-[#78A889]"
-                        />
-                      </div>
+                    <div className="mt-2.5 divide-y divide-travertine/10">
+                      {activeSchedule.revenueDrivers.map((d) => (
+                        <div key={d.id} className="py-2 first:pt-0 last:pb-0">
+                          <div className="flex items-baseline justify-between gap-2 text-xs">
+                            <span className="font-medium text-travertine">{d.label}</span>
+                            <span className="font-mono text-[11px] text-brass">
+                              {formatLakhs(d.lowerMonthlyInr)} → {formatLakhs(d.higherMonthlyInr)}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap justify-between gap-2 font-mono text-[10px] text-stone">
+                            <span>Low: {d.lowerFormula}</span>
+                            <span>High: {d.higherFormula}</span>
+                          </div>
+                        </div>
+                      ))}
                     </div>
+                  </div>
+
+                  {/* Monthly OpEx Ledger from Excel */}
+                  <div className="mt-4 rounded-[5px] border hairline bg-obsidian/65 p-4">
+                    <div className="flex items-center justify-between eyebrow text-[9px] text-stone">
+                      <span>MONTHLY OPERATING EXPENSES</span>
+                      <span className="text-travertine">
+                        {formatLakhs(activeRoi.monthlyOpexInr)} / mo
+                      </span>
+                    </div>
+                    <div className="mt-2.5 space-y-1.5">
+                      {activeSchedule.opexItems.map((op) => (
+                        <div
+                          key={op.id}
+                          className="flex items-baseline justify-between gap-2 text-xs"
+                        >
+                          <span className="text-stone">
+                            {op.label}
+                            {op.note ? (
+                              <span className="ml-1 text-[10px] text-brass/80">({op.note})</span>
+                            ) : null}
+                          </span>
+                          <span className="font-mono text-[11px] text-travertine/90">
+                            {formatLakhs(op.monthlyInr)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    {activeSchedule.reserveNote && (
+                      <p className="mt-3 border-t hairline pt-2.5 text-[11px] leading-relaxed text-stone">
+                        <strong className="text-brass">Waterfall Note:</strong>{' '}
+                        {activeSchedule.reserveNote}
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                {/* Pending / Upcoming Sheet Entries Box */}
-                <div className="mt-5 rounded-[5px] border border-brass/30 bg-basalt/90 p-4">
-                  <div className="flex items-center gap-2 eyebrow text-[9.5px] text-brass">
+                {/* Separate Civil / Pending Scope Note */}
+                <div className="rounded-[5px] border border-brass/30 bg-basalt/90 p-4">
+                  <div className="flex items-center gap-2 eyebrow text-[9px] text-brass">
                     <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.25} />
-                    <span>UPCOMING SHEET ENTRIES / SEPARATE PACKAGES</span>
+                    <span>SEPARATE CIVIL / ARCHITECTURAL SCOPE</span>
                   </div>
-                  <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-travertine/80">
+                  <ul className="mt-2 space-y-1 text-xs leading-relaxed text-travertine/80">
                     {activeSchedule.pendingItems.map((p) => (
                       <li key={p} className="flex gap-2">
                         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brass" />
@@ -358,15 +1181,17 @@ export function CaseSection() {
                 </div>
               </div>
 
-              {/* Right Column: Itemized Line-Item Schedule with Filter Pills & Micro-Bars */}
-              <div className="rounded-[6px] border hairline bg-basalt p-5 md:p-6 lg:col-span-8">
+              {/* Right Column (7 cols): Itemized Setup CapEx Line Items */}
+              <div className="rounded-[6px] border hairline bg-basalt p-5 md:p-6 lg:col-span-7">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b hairline pb-4">
                   <div>
                     <p className="eyebrow text-[10px] text-brass">
-                      ITEMIZED SCHEDULE // {visibleItems.length} SHOWN
+                      SETUP CAPEX SCHEDULE // {formatInr(activeStats.totalInr)} (
+                      {formatInrExact(activeStats.totalInr)})
                     </p>
                     <p className="mt-0.5 text-xs text-stone">
-                      Sorted largest-to-smallest CapEx driver from <code>docs/estimates.xlsx</code>
+                      Equip: {formatInr(activeStats.equipmentInr)} ({activeStats.equipmentPct}%) ·
+                      Interior: {formatInr(activeStats.interiorInr)} ({activeStats.interiorPct}%)
                     </p>
                   </div>
 
@@ -377,7 +1202,7 @@ export function CaseSection() {
                           { id: 'all', label: `All (${activeSchedule.items.length})` },
                           {
                             id: 'equipment',
-                            label: `Equipment (${
+                            label: `Equip (${
                               activeSchedule.items.filter((i) => i.group === 'equipment').length
                             })`,
                           },
@@ -404,7 +1229,7 @@ export function CaseSection() {
                       ))}
                     </div>
 
-                    {visibleItems.length > 6 && (
+                    {visibleItems.length > 8 && (
                       <button
                         type="button"
                         onClick={() => setExpandAllRows((v) => !v)}
@@ -419,7 +1244,7 @@ export function CaseSection() {
                 <div
                   data-lenis-prevent
                   className={`mt-4 space-y-2 pr-1 print:max-h-none print:overflow-visible ${
-                    expandAllRows ? '' : 'max-h-[460px] overflow-y-auto'
+                    expandAllRows ? '' : 'max-h-[560px] overflow-y-auto'
                   }`}
                 >
                   {visibleItems.map((item, idx) => {
@@ -478,7 +1303,6 @@ export function CaseSection() {
                           </div>
                         </div>
 
-                        {/* Proportional CapEx Weight Bar */}
                         <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-charcoal">
                           <div
                             style={{ width: `${barWidth}%` }}
@@ -497,14 +1321,14 @@ export function CaseSection() {
         </div>
 
         {/* =================================================================== */}
-        {/* 02 // MODULAR OPTION COMPARISON (BASE VS. FLAGSHIP)                 */}
+        {/* 04 // MODULAR OPTION COMPARISON (SHEET MODEL VS. MASTER ENVELOPE)   */}
         {/* =================================================================== */}
         <div className="mt-24">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="eyebrow text-stone">02 // MODULAR OPTION COMPARISON</p>
+              <p className="eyebrow text-stone">04 // MODULAR SCOPE &amp; ENVELOPE OPTIONS</p>
               <h3 className="display mt-1.5 text-4xl md:text-5xl">
-                Base Sanctuary vs. <em className="text-brass">Flagship Pool &amp; Track</em>
+                Itemized ₹3.23 Cr vs. <em className="text-brass">Master Architectural Envelope</em>
               </h3>
             </div>
 
@@ -524,7 +1348,7 @@ export function CaseSection() {
                     : 'text-stone hover:text-travertine'
                 }`}
               >
-                Option A · Base
+                Option A · Sheet Model
               </button>
               <button
                 type="button"
@@ -538,7 +1362,7 @@ export function CaseSection() {
                 }`}
               >
                 <Sparkles className="h-3 w-3" strokeWidth={1.25} />
-                Option B · + Pool &amp; Track
+                Option B · + Civil &amp; Track
               </button>
             </div>
           </div>
@@ -579,7 +1403,7 @@ export function CaseSection() {
 
               <div className="mt-5 grid gap-6 md:grid-cols-2">
                 <div>
-                  <p className="eyebrow text-[10px] text-travertine">Included Scope</p>
+                  <p className="eyebrow text-[10px] text-travertine">Included Scope &amp; Segment ROIs</p>
                   <ul className="mt-2.5 space-y-2 text-xs text-travertine/85">
                     {optSummary.includedZones.map((item) => (
                       <li key={item} className="flex gap-2">
@@ -594,7 +1418,7 @@ export function CaseSection() {
                 </div>
 
                 <div>
-                  <p className="eyebrow text-[10px] text-stone">Deferred &amp; Structural Note</p>
+                  <p className="eyebrow text-[10px] text-stone">Deferred &amp; Envelope Note</p>
                   <ul className="mt-2.5 space-y-1.5 text-xs text-stone">
                     {optSummary.excludedOrDeferred.map((item) => (
                       <li key={item} className="flex gap-2">
@@ -604,7 +1428,7 @@ export function CaseSection() {
                     ))}
                   </ul>
                   <p className="mt-3 rounded-[4px] border hairline bg-obsidian/60 p-3 text-xs text-stone">
-                    <strong className="text-brass">Note:</strong> {optSummary.structuralNote}
+                    <strong className="text-brass">ROI Note:</strong> {optSummary.structuralNote}
                   </p>
                 </div>
               </div>
@@ -613,7 +1437,7 @@ export function CaseSection() {
             <div className="flex flex-col items-center justify-between rounded-[6px] border hairline bg-basalt p-6 lg:col-span-4">
               <div className="flex w-full items-center justify-between eyebrow text-[10px] text-stone">
                 <span className="text-brass">ACTIVE FOOTPRINT</span>
-                <span>{activeOption === 'full' ? '09 ZONES' : '07 ZONES'}</span>
+                <span>{activeOption === 'full' ? 'ALL ZONES + TRACK' : '08 CORE ZONES'}</span>
               </div>
               <SitePlan
                 active={activeOption === 'full' ? FULL_ZONES : BASE_ZONES}
@@ -621,20 +1445,20 @@ export function CaseSection() {
               />
               <p className="text-center font-mono text-[10px] text-stone">
                 {activeOption === 'full'
-                  ? 'Full Flagship Scope (Pool + Track Active)'
-                  : 'Core Base Scope'}
+                  ? 'Full Architectural Scope (Civil Shell + Sky Track Active)'
+                  : 'Itemized 5-Segment Sanctuary Scope'}
               </p>
             </div>
           </div>
         </div>
 
         {/* =================================================================== */}
-        {/* 03 // MASTER SANCTUARY ROLLUP & OPTION DELTA TABLE                  */}
+        {/* 05 // MASTER SANCTUARY ROLLUP & OPTION DELTA TABLE                  */}
         {/* =================================================================== */}
         <div className="mt-24">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="eyebrow text-stone">03 // MASTER SANCTUARY ROLLUP &amp; OPTION DELTA</p>
+              <p className="eyebrow text-stone">05 // MASTER WORK-PACKAGE ROLLUP</p>
               <div className="mt-2 inline-flex items-center gap-2 rounded-full border border-brass/40 bg-charcoal px-3.5 py-1 eyebrow text-[9px] text-brass">
                 <Clock className="h-3 w-3" strokeWidth={1.25} />
                 {FINANCIAL_DATA_STATUS === 'PARTIAL_SHEET_SYNC'
@@ -666,12 +1490,12 @@ export function CaseSection() {
                   <th className="py-3.5 pl-5 pr-3">#</th>
                   <th className="px-3 py-3.5">Work Package</th>
                   {(viewMode === 'side-by-side' || viewMode === 'base') && (
-                    <th className="px-4 py-3.5">Option A (Base)</th>
+                    <th className="px-4 py-3.5">Option A (Sheet BOQ)</th>
                   )}
                   {(viewMode === 'side-by-side' || viewMode === 'full') && (
                     <th className="px-4 py-3.5">Option B (Flagship)</th>
                   )}
-                  <th className="py-3.5 pl-3 pr-5 text-right">Sheet Status</th>
+                  <th className="py-3.5 pl-3 pr-5 text-right">Status &amp; Inv. ROI</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-travertine/10 text-sm">
@@ -708,7 +1532,9 @@ export function CaseSection() {
                         </td>
                       )}
                       <td className="py-3.5 pl-3 pr-5 text-right align-top font-mono text-xs">
-                        <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] ${pillClass}`}>
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] ${pillClass}`}
+                        >
                           {row.variance}
                         </span>
                       </td>
@@ -721,16 +1547,17 @@ export function CaseSection() {
                   <td className="py-4 pl-5 pr-3 text-brass">Σ</td>
                   <td className="px-3 py-4">
                     <p className="font-sans text-sm font-semibold text-travertine">
-                      Cumulative Sanctuary CapEx Rollup
+                      Cumulative Sanctuary CapEx &amp; Return Rollup
                     </p>
                     <p className="mt-0.5 font-sans text-xs text-stone">
-                      {SHEET_TOTALS.lineItemCount} itemized rows ({FINANCIAL_META.loggedExact}) +
-                      remaining civil &amp; zone entries
+                      {SHEET_TOTALS.lineItemCount} itemized rows ({FINANCIAL_META.loggedExact}) ·{' '}
+                      Investor {FINANCIAL_META.investorMonthlyRange} · Owner{' '}
+                      {FINANCIAL_META.ownerMonthlyRange}
                     </p>
                   </td>
                   {(viewMode === 'side-by-side' || viewMode === 'base') && (
                     <td className="px-4 py-4 text-travertine">
-                      {FINANCIAL_META.loggedToDate} + Civil
+                      {FINANCIAL_META.loggedToDate} + Shell
                     </td>
                   )}
                   {(viewMode === 'side-by-side' || viewMode === 'full') && (
@@ -739,7 +1566,7 @@ export function CaseSection() {
                     </td>
                   )}
                   <td className="py-4 pl-3 pr-5 text-right text-[10px] text-brass">
-                    LIVE ROLLUP
+                    {FINANCIAL_META.investorRoiRange} INV. ROI
                   </td>
                 </tr>
               </tfoot>
@@ -748,12 +1575,14 @@ export function CaseSection() {
         </div>
 
         {/* =================================================================== */}
-        {/* 04 // ECOSYSTEM SYNERGY LOOP & EXECUTION ROADMAP                    */}
+        {/* 06 // ECOSYSTEM SYNERGY LOOP & EXECUTION ROADMAP                    */}
         {/* =================================================================== */}
         <div className="mt-24">
           <div className="flex flex-wrap items-baseline justify-between gap-4">
-            <p className="eyebrow text-stone">04 // ECOSYSTEM SYNERGY LOOP</p>
-            <p className="eyebrow text-[10px] text-brass">100+ OFFICE PROS + 400–500 CLUB MEMBERS</p>
+            <p className="eyebrow text-stone">06 // CROSS-SEGMENT REVENUE FLYWHEEL</p>
+            <p className="eyebrow text-[10px] text-brass">
+              ₹42.50 L – ₹63.75 L / MO GROSS ACROSS 5 ENGINES
+            </p>
           </div>
           <div className="mt-5 grid border-t hairline sm:grid-cols-2 lg:grid-cols-4">
             {SYNERGY_LOOP.map((node, i) => (
@@ -777,7 +1606,7 @@ export function CaseSection() {
 
         <div className="mt-20">
           <div className="flex items-center justify-between">
-            <p className="eyebrow text-stone">05 // EXECUTION ROADMAP</p>
+            <p className="eyebrow text-stone">07 // EXECUTION ROADMAP</p>
             <Layers className="h-4 w-4 text-brass" strokeWidth={1.25} />
           </div>
           <div className="mt-5 grid gap-5 md:grid-cols-3">

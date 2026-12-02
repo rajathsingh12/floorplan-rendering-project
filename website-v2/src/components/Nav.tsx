@@ -66,6 +66,13 @@ export function Nav() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => scrollToId('case')}
+              className="hidden items-center gap-1.5 rounded-full border border-brass/40 bg-brass/10 px-3.5 py-2 eyebrow text-[10px] text-brass transition-colors hover:bg-brass hover:text-obsidian sm:inline-flex"
+            >
+              ROI &amp; BOQ
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               className="hidden items-center gap-2 rounded-full px-3 py-2 eyebrow text-stone transition-colors hover:text-travertine lg:inline-flex"
             >

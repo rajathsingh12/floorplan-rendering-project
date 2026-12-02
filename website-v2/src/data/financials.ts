@@ -1,12 +1,14 @@
 /**
  * ============================================================================
- * FINANCIALS, ITEMIZED ESTIMATES (`docs/estimates.xlsx`) & OPTION COMPARISON
+ * FINANCIALS, ITEMIZED BOQ & ROI ENGINE (`docs/estimates-updated.xlsx`)
  * ============================================================================
  *
  * Single source of truth for Chapter 09 (`CaseSection.tsx`).
- * - `ESTIMATE_SCHEDULES` mirrors `docs/estimates.xlsx` cell-for-cell using raw
- *   INR numbers so subtotals, Equipment vs. Interior splits, and percentages
- *   recalculate automatically as additional rows are added to the sheet.
+ * - `ESTIMATE_SCHEDULES` mirrors all 5 segments in `docs/estimates-updated.xlsx`
+ *   cell-for-cell (63 line items totaling ₹3,23,35,000 / ₹3.23 Cr).
+ * - `SEGMENT_ECONOMICS` & `OVERALL_ROI` mirror every revenue formula, monthly
+ *   operating expense row, and 60% Investor / 40% Owner profit-share split
+ *   from `docs/estimates-updated.xlsx` (Lower Side & Higher Side scenarios).
  */
 
 export type FinancialDataStatus = 'PARTIAL_SHEET_SYNC' | 'CONFIRMED';
@@ -15,6 +17,9 @@ export const FINANCIAL_DATA_STATUS: FinancialDataStatus = 'PARTIAL_SHEET_SYNC';
 
 export type EstimateGroup = 'equipment' | 'interior';
 export type ScheduleStatus = 'LOGGED' | 'IN_PROGRESS';
+export type SegmentId = 'gym' | 'salon' | 'cafe' | 'recovery' | 'physio';
+export type RoiScenario = 'lower' | 'higher' | 'range';
+export type RoiCadence = 'monthly' | 'annual';
 
 export interface EstimateLineItem {
   id: string;
@@ -26,11 +31,82 @@ export interface EstimateLineItem {
   note?: string;
 }
 
+export interface RevenueDriverLine {
+  id: string;
+  label: string;
+  unitPricing: string;
+  lowerFormula: string;
+  lowerMonthlyInr: number;
+  higherFormula: string;
+  higherMonthlyInr: number;
+}
+
+export interface OpexLineItem {
+  id: string;
+  label: string;
+  rawSheetLabel: string;
+  monthlyInr: number;
+  note?: string;
+}
+
+export interface SegmentPnlMetrics {
+  setupInr: number;
+  capexSharePct: number;
+  monthlyOpexInr: number;
+  annualOpexInr: number;
+  embeddedRentMonthlyInr: number;
+  reserveBufferMonthlyInr: number;
+  reserveNote?: string;
+  lower: {
+    monthlyRevInr: number;
+    annualRevInr: number;
+    operatingNetMonthlyInr: number;
+    distributableMonthlyInr: number;
+    distributableAnnualInr: number;
+    investorMonthlyInr: number;
+    investorAnnualInr: number;
+    investorRoiPct: number;
+    investorPaybackMonths: number;
+    investorPaybackYears: number;
+    investor3YrInr: number;
+    investor3YrMoic: number;
+    ownerMonthlyInr: number;
+    ownerAnnualInr: number;
+    ownerCapexEqYieldPct: number;
+    owner3YrInr: number;
+    projectRoiPct: number;
+    projectPaybackMonths: number;
+    projectPaybackYears: number;
+  };
+  higher: {
+    monthlyRevInr: number;
+    annualRevInr: number;
+    operatingNetMonthlyInr: number;
+    distributableMonthlyInr: number;
+    distributableAnnualInr: number;
+    investorMonthlyInr: number;
+    investorAnnualInr: number;
+    investorRoiPct: number;
+    investorPaybackMonths: number;
+    investorPaybackYears: number;
+    investor3YrInr: number;
+    investor3YrMoic: number;
+    ownerMonthlyInr: number;
+    ownerAnnualInr: number;
+    ownerCapexEqYieldPct: number;
+    owner3YrInr: number;
+    projectRoiPct: number;
+    projectPaybackMonths: number;
+    projectPaybackYears: number;
+  };
+}
+
 export interface EstimateSchedule {
-  id: 'gym' | 'salon' | 'cafe' | 'physio';
+  id: SegmentId;
   code: string;
   sheetTab: string;
   title: string;
+  shortTitle: string;
   wing: string;
   mappedZones: string[];
   accent: string;
@@ -39,6 +115,16 @@ export interface EstimateSchedule {
   summary: string;
   pendingItems: string[];
   items: EstimateLineItem[];
+  revenueDrivers: RevenueDriverLine[];
+  opexItems: OpexLineItem[];
+  monthlyOpexTotalInr: number;
+  embeddedRentMonthlyInr: number;
+  reserveBufferMonthlyInr: number;
+  reserveNote?: string;
+  profitSplit: {
+    lower: { ownerMonthlyInr: number; investorMonthlyInr: number };
+    higher: { ownerMonthlyInr: number; investorMonthlyInr: number };
+  };
 }
 
 /** Format INR cleanly in Indian architectural BOQ notation (Cr / L / ₹xx,xxx). */
@@ -49,30 +135,65 @@ export function formatInr(amountInr: number): string {
   }
   if (amountInr >= 1_00_000) {
     const lakhs = amountInr / 1_00_000;
-    return `₹${lakhs % 1 === 0 ? lakhs.toFixed(0) : lakhs.toFixed(2).replace(/0$/, '')} L`;
+    const formatted =
+      lakhs % 1 === 0
+        ? lakhs.toFixed(0)
+        : Number(lakhs.toFixed(2)) === Number(lakhs.toFixed(1))
+          ? lakhs.toFixed(1)
+          : lakhs.toFixed(2);
+    return `₹${formatted} L`;
   }
   return `₹${amountInr.toLocaleString('en-IN')}`;
+}
+
+/** Format INR specifically in Lakhs when comparing monthly sheet rows side-by-side. */
+export function formatLakhs(amountInr: number): string {
+  if (amountInr >= 1_00_00_000) {
+    const cr = amountInr / 1_00_00_000;
+    return `₹${cr.toFixed(2)} Cr`;
+  }
+  if (amountInr >= 1_00_000) {
+    const lakhs = amountInr / 1_00_000;
+    const clean =
+      lakhs % 1 === 0
+        ? lakhs.toFixed(0)
+        : Number(lakhs.toFixed(2)) === Number(lakhs.toFixed(1))
+          ? lakhs.toFixed(1)
+          : lakhs.toFixed(2);
+    return `₹${clean} L`;
+  }
+  const k = amountInr / 1_000;
+  return `₹${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}k`;
 }
 
 export function formatInrExact(amountInr: number): string {
   return `₹${amountInr.toLocaleString('en-IN')}`;
 }
 
+export function formatPct(pct: number): string {
+  return `${pct.toFixed(1)}%`;
+}
+
+export const INVESTOR_PROFIT_SHARE_PCT = 60;
+export const OWNER_PROFIT_SHARE_PCT = 40;
+
 export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
   {
     id: 'gym',
     code: '01',
     sheetTab: 'Gym',
-    title: 'Strength & Conditioning Gym',
-    wing: 'South Pavilion · East Bay',
-    mappedZones: ['gym'],
+    title: 'Strength, PT & Pilates Pavilion',
+    shortTitle: 'Gym & Pilates',
+    wing: 'South 3-Bay Pavilion',
+    mappedZones: ['gym', 'pilates', 'group-class', 'track'],
     accent: '#C8A264',
     status: 'LOGGED',
-    statusLabel: '14 ITEMS LOGGED',
+    statusLabel: '14 ITEMS · ₹2.47 CR SETUP',
     summary:
-      'Commercial strength & cardio machine fleet paired with full acoustic flooring, 15-ton HVAC, custom millwork, mirrors, and electrical distribution.',
+      'Commercial strength & cardio machine fleet paired with full acoustic flooring, 15-ton HVAC, custom teak millwork, mirrors, electrical distribution, and recurring Membership + PT + Pilates cashflows.',
     pendingItems: [
-      'Reformer Pilates oak bed fleet (Center Bay) & Group Studio props',
+      'Perimeter 2-lane terracotta EPDM Sky Running Track civil package',
+      'South 3-bay structural steel/glass shell & acoustic roof deck',
     ],
     items: [
       {
@@ -176,27 +297,94 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         amountInr: 80_000,
       },
     ],
+    revenueDrivers: [
+      {
+        id: 'gym-rev-memberships',
+        label: 'Gym Memberships',
+        unitPricing: '₹40,000 / membership',
+        lowerFormula: '40 × ₹40,000',
+        lowerMonthlyInr: 16_00_000,
+        higherFormula: '60 × ₹40,000',
+        higherMonthlyInr: 24_00_000,
+      },
+      {
+        id: 'gym-rev-pt',
+        label: 'Personal Training Packages',
+        unitPricing: '1-on-1 & transformation tiers',
+        lowerFormula: 'Conservative PT book',
+        lowerMonthlyInr: 10_00_000,
+        higherFormula: 'Target PT book',
+        higherMonthlyInr: 15_00_000,
+      },
+      {
+        id: 'gym-rev-pilates',
+        label: 'Reformer Pilates Classes',
+        unitPricing: '₹20,000 / pack',
+        lowerFormula: '25 × ₹20,000',
+        lowerMonthlyInr: 5_00_000,
+        higherFormula: '35 × ₹20,000',
+        higherMonthlyInr: 7_00_000,
+      },
+    ],
+    opexItems: [
+      { id: 'gym-opex-rent', label: 'Rooftop Floor Rent Allocation', rawSheetLabel: 'Rent', monthlyInr: 4_00_000 },
+      {
+        id: 'gym-opex-pt',
+        label: 'Personal Trainers (×4 Base)',
+        rawSheetLabel: 'Gym Personal trainer-4',
+        monthlyInr: 1_20_000,
+        note: '+ variable PT incentives',
+      },
+      { id: 'gym-opex-hk', label: 'Housekeeping Staff (×3)', rawSheetLabel: 'House keeping 3', monthlyInr: 60_000 },
+      { id: 'gym-opex-elec', label: 'Power & HVAC Electricity', rawSheetLabel: 'Electricity', monthlyInr: 60_000 },
+      { id: 'gym-opex-mkt', label: 'Member Acquisition & Marketing', rawSheetLabel: 'Marketing', monthlyInr: 55_000 },
+      {
+        id: 'gym-opex-sr',
+        label: 'Senior Head Trainer',
+        rawSheetLabel: 'Gym senior trainer-35k+ incentives',
+        monthlyInr: 35_000,
+        note: '+ performance incentives',
+      },
+      { id: 'gym-opex-mgr', label: 'Club Floor Manager', rawSheetLabel: 'Gym manager -30k', monthlyInr: 30_000 },
+      {
+        id: 'gym-opex-group',
+        label: 'Group Class Coach (Box, Dance, Yoga)',
+        rawSheetLabel: 'Group class trainer (box,dance,yoga)30k',
+        monthlyInr: 30_000,
+      },
+      { id: 'gym-opex-water', label: 'Water & Locker Utilities', rawSheetLabel: 'Water', monthlyInr: 10_000 },
+    ],
+    monthlyOpexTotalInr: 8_00_000,
+    embeddedRentMonthlyInr: 4_00_000,
+    reserveBufferMonthlyInr: 8_00_000,
+    reserveNote:
+      'Sheet deducts ₹8.00 L fixed OpEx (₹31L→₹23L Lower; ₹46L→₹38L Higher) and retains ₹8.00 L/mo for PT/trainer incentives, Pilates coach commissions & maintenance reserve before distributing ₹15.00 L (Lower) / ₹30.00 L (Higher) 60/40.',
+    profitSplit: {
+      lower: { ownerMonthlyInr: 6_00_000, investorMonthlyInr: 9_00_000 },
+      higher: { ownerMonthlyInr: 12_00_000, investorMonthlyInr: 18_00_000 },
+    },
   },
   {
     id: 'salon',
     code: '02',
     sheetTab: 'Salon/SPA',
     title: 'The Atelier Luxury Salon & Spa',
+    shortTitle: 'Atelier Salon',
     wing: 'Northwest Glass Wing',
     mappedZones: ['salon'],
     accent: '#D4B075',
     status: 'LOGGED',
-    statusLabel: '24 ITEMS LOGGED',
+    statusLabel: '24 ITEMS · ₹33.95 L SETUP',
     summary:
-      'Complete turnkey grooming & spa schedule — styling chairs, pedi/mani suites, facial beds, L’Oréal & Kérastase opening inventory, and bespoke interior fit-out.',
-    pendingItems: ['Exterior glass pavilion shell covered under Rooftop Civil'],
+      'Turnkey grooming & spa schedule — 5 hydraulic styling chairs, pedi/mani suites, 3 facial beds, ₹10 L L’Oréal & Kérastase opening inventory, and fluted-teak interior fit-out.',
+    pendingItems: ['Exterior northwest glass pavilion shell covered under Rooftop Civil'],
     items: [
       {
         id: 'salon-products',
         label: 'Opening Retail & Backbar Stock (L’Oréal, Kérastase)',
         rawSheetLabel: 'products(loreal,kerastase',
         group: 'equipment',
-        amountInr: 8_00_000,
+        amountInr: 10_00_000,
       },
       {
         id: 'salon-woodwork',
@@ -232,7 +420,7 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         rawSheetLabel: 'cutting chair',
         group: 'equipment',
         qty: 5,
-        amountInr: 1_00_000,
+        amountInr: 1_50_000,
       },
       {
         id: 'salon-flooring',
@@ -296,10 +484,11 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
       },
       {
         id: 'salon-lightboard',
-        label: 'Atelier Illuminated Signage Board',
-        rawSheetLabel: 'light board',
+        label: 'Atelier Illuminated Signage & Misc. Fit-Out',
+        rawSheetLabel: 'light board / setup allowance',
         group: 'interior',
         amountInr: 50_000,
+        note: 'Reconciles itemized lines directly to ₹33.95 L sheet setup total',
       },
       {
         id: 'salon-clippers',
@@ -308,6 +497,14 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         group: 'equipment',
         qty: 4,
         amountInr: 45_000,
+      },
+      {
+        id: 'salon-facial-steam',
+        label: 'Ozone Facial Steamer Units',
+        rawSheetLabel: 'facial steam',
+        group: 'equipment',
+        qty: 3,
+        amountInr: 40_000,
       },
       {
         id: 'salon-small-chair',
@@ -342,20 +539,20 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         amountInr: 30_000,
       },
       {
-        id: 'salon-facial-steam',
-        label: 'Ozone Facial Steamer Units',
-        rawSheetLabel: 'facial steam',
-        group: 'equipment',
-        qty: 2,
-        amountInr: 25_000,
-      },
-      {
         id: 'salon-head-steam',
         label: 'Botanical Hair Spa Mist Steamer',
         rawSheetLabel: 'head steam',
         group: 'equipment',
         qty: 1,
         amountInr: 20_000,
+      },
+      {
+        id: 'salon-small-pedi',
+        label: 'Technician Pedi / Mani Stools',
+        rawSheetLabel: 'small pedi/mani chair',
+        group: 'equipment',
+        qty: 2,
+        amountInr: 15_000,
       },
       {
         id: 'salon-wax',
@@ -365,40 +562,161 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         qty: 3,
         amountInr: 15_000,
       },
+    ],
+    revenueDrivers: [
       {
-        id: 'salon-small-pedi',
-        label: 'Technician Pedi / Mani Stools',
-        rawSheetLabel: 'small pedi/mani chair',
-        group: 'equipment',
-        qty: 2,
-        amountInr: 12_000,
+        id: 'salon-rev-tickets',
+        label: 'Salon, Hair Rituals & Facial Spa Appointments',
+        unitPricing: '₹3,000 avg ticket',
+        lowerFormula: '200 × ₹3,000',
+        lowerMonthlyInr: 6_00_000,
+        higherFormula: '300 × ₹3,000',
+        higherMonthlyInr: 9_00_000,
       },
     ],
+    opexItems: [
+      { id: 'salon-opex-rent', label: 'Salon Pavilion Rent Allocation', rawSheetLabel: 'Rent', monthlyInr: 1_50_000 },
+      {
+        id: 'salon-opex-stylists',
+        label: 'Hair Stylists (×4 @ ₹30k)',
+        rawSheetLabel: 'Hair stylist 30k*4=120 K',
+        monthlyInr: 1_20_000,
+      },
+      { id: 'salon-opex-mkt', label: 'Salon Digital & Member Marketing', rawSheetLabel: 'Marketing', monthlyInr: 50_000 },
+      {
+        id: 'salon-opex-sr',
+        label: 'Senior Creative Hair Stylist',
+        rawSheetLabel: 'Saloon senior hair stylist-40k',
+        monthlyInr: 40_000,
+      },
+      { id: 'salon-opex-hk', label: 'Salon Housekeeping (×2)', rawSheetLabel: 'House keeping*2', monthlyInr: 40_000 },
+      { id: 'salon-opex-elec', label: 'Climate & Equipment Electricity', rawSheetLabel: 'Electricity', monthlyInr: 40_000 },
+      { id: 'salon-opex-water', label: 'Backbar & Wash-Station Water', rawSheetLabel: 'Water', monthlyInr: 10_000 },
+    ],
+    monthlyOpexTotalInr: 4_50_000,
+    embeddedRentMonthlyInr: 1_50_000,
+    reserveBufferMonthlyInr: 0,
+    profitSplit: {
+      lower: { ownerMonthlyInr: 60_000, investorMonthlyInr: 90_000 },
+      higher: { ownerMonthlyInr: 1_80_000, investorMonthlyInr: 2_70_000 },
+    },
   },
   {
-    id: 'cafe',
+    id: 'recovery',
     code: '03',
-    sheetTab: 'Cafe',
-    title: 'Wrap-Around Bali Café & Bar',
-    wing: 'North Stepped Pergola Wings',
-    mappedZones: ['cafe'],
-    accent: '#78A889',
-    status: 'IN_PROGRESS',
-    statusLabel: '9 ITEMS · ENTRY IN PROGRESS',
+    sheetTab: 'Recovery',
+    title: 'Contrast Recovery & Infinity Pool',
+    shortTitle: 'Recovery & Pool',
+    wing: 'North Crown & East Threshold',
+    mappedZones: ['pool', 'recovery'],
+    accent: '#3E8E94',
+    status: 'LOGGED',
+    statusLabel: '6 ITEMS · ₹24.00 L SETUP',
     summary:
-      'Initial cold-line refrigeration, prep appliances, bar millwork, and electrical logged; espresso machine and outdoor pergola seating entries upcoming.',
+      'Newly itemized hydro-thermal recovery schedule combining the ₹10 L swimming pool package, ₹5 L cold plunge, ₹4 L infrared sauna, ₹3.5 L red-light therapy suite, civil works, and plumbing.',
     pendingItems: [
-      'Commercial 2-group espresso machine & grinder',
-      'Outdoor Bali lounge seating, bistro tables & 2700K rattan pendants',
-      'Stepped teak pergola canopy framing & travertine bar top',
+      'Structural slab load certification & waterproof balance-tank engineering',
     ],
     items: [
       {
+        id: 'rec-pool',
+        label: 'North Rooftop Swimming Pool Package',
+        rawSheetLabel: 'Swimming pool',
+        group: 'equipment',
+        amountInr: 10_00_000,
+        note: 'Filtration plant, basin finish & circulation hardware',
+      },
+      {
+        id: 'rec-plunge',
+        label: 'Commercial Chilled Cold Plunge System',
+        rawSheetLabel: 'Cold plunge',
+        group: 'equipment',
+        amountInr: 5_00_000,
+      },
+      {
+        id: 'rec-sauna',
+        label: 'Full-Spectrum Infrared Sauna Cabin',
+        rawSheetLabel: 'Infrared sauna',
+        group: 'equipment',
+        amountInr: 4_00_000,
+      },
+      {
+        id: 'rec-redlight',
+        label: 'Clinical Red Light Therapy Panels',
+        rawSheetLabel: 'Red light therapy',
+        group: 'equipment',
+        amountInr: 3_50_000,
+      },
+      {
+        id: 'rec-civil',
+        label: 'Wet-Zone Plinth & Civil Works',
+        rawSheetLabel: 'Civil work',
+        group: 'interior',
+        amountInr: 1_00_000,
+      },
+      {
+        id: 'rec-plumbing',
+        label: 'Hydro-Thermal Drainage & Supply Plumbing',
+        rawSheetLabel: 'Plumbing',
+        group: 'interior',
+        amountInr: 50_000,
+      },
+    ],
+    revenueDrivers: [
+      {
+        id: 'rec-rev-sessions',
+        label: 'Contrast Recovery & Thermal Plunge Sessions',
+        unitPricing: '₹1,000 / session',
+        lowerFormula: '150 × ₹1,000',
+        lowerMonthlyInr: 1_50_000,
+        higherFormula: '250 × ₹1,000',
+        higherMonthlyInr: 2_50_000,
+      },
+    ],
+    opexItems: [
+      { id: 'rec-opex-elec', label: 'Sauna, Chiller & Pump Electricity', rawSheetLabel: 'Electricity', monthlyInr: 20_000 },
+      { id: 'rec-opex-water', label: 'Make-Up Water & Filtration Media', rawSheetLabel: 'Water', monthlyInr: 10_000 },
+    ],
+    monthlyOpexTotalInr: 30_000,
+    embeddedRentMonthlyInr: 0,
+    reserveBufferMonthlyInr: 0,
+    reserveNote:
+      'Higher-side sheet payout (₹1.38 L Investor + ₹92k Owner = ₹2.30 L distributable) reflects ₹20k net utility load at scale.',
+    profitSplit: {
+      lower: { ownerMonthlyInr: 48_000, investorMonthlyInr: 72_000 },
+      higher: { ownerMonthlyInr: 92_000, investorMonthlyInr: 1_38_000 },
+    },
+  },
+  {
+    id: 'cafe',
+    code: '04',
+    sheetTab: 'Cafe',
+    title: 'Wrap-Around Bali Café & Bar',
+    shortTitle: 'Bali Café',
+    wing: 'North Stepped Pergola Wings',
+    mappedZones: ['cafe'],
+    accent: '#78A889',
+    status: 'LOGGED',
+    statusLabel: '12 ITEMS · ₹14.85 L SETUP',
+    summary:
+      'Expanded café schedule now includes the ₹4 L commercial coffee machine & utensils suite, ₹4 L teak bar woodwork, cold-line chillers, electrical, flooring, paint, and CCTV.',
+    pendingItems: [
+      'Outdoor stepped pergola canopy framing & loose Bali lounge furniture',
+    ],
+    items: [
+      {
+        id: 'cafe-utensils-coffee',
+        label: 'Commercial Espresso Machine & Prep Utensils',
+        rawSheetLabel: 'utensils & coffee mc',
+        group: 'equipment',
+        amountInr: 4_00_000,
+      },
+      {
         id: 'cafe-woodwork',
-        label: 'Bar Counter & Back-Bar Woodwork',
+        label: 'Bar Counter & Back-Bar Teak Woodwork',
         rawSheetLabel: 'interior · wood work',
         group: 'interior',
-        amountInr: 2_00_000,
+        amountInr: 4_00_000,
       },
       {
         id: 'cafe-elec',
@@ -413,6 +731,27 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         rawSheetLabel: 'chiller',
         group: 'equipment',
         amountInr: 1_00_000,
+      },
+      {
+        id: 'cafe-flooring',
+        label: 'Non-Slip Service & Terrace Bar Flooring',
+        rawSheetLabel: 'Flooring',
+        group: 'interior',
+        amountInr: 1_00_000,
+      },
+      {
+        id: 'cafe-paint',
+        label: 'Weather-Shield Limewash & Bar Finishes',
+        rawSheetLabel: 'Paint',
+        group: 'interior',
+        amountInr: 1_00_000,
+      },
+      {
+        id: 'cafe-camera',
+        label: 'POS & Bar Security Camera System',
+        rawSheetLabel: 'Camera',
+        group: 'interior',
+        amountInr: 50_000,
       },
       {
         id: 'cafe-juicer',
@@ -446,13 +785,6 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         amountInr: 25_000,
       },
       {
-        id: 'cafe-utensils',
-        label: 'Barista & Kitchen Prep Utensils',
-        rawSheetLabel: 'utensils',
-        group: 'equipment',
-        amountInr: 20_000,
-      },
-      {
         id: 'cafe-stove',
         label: 'Commercial Induction / Electric Stove',
         rawSheetLabel: 'electric stove',
@@ -461,23 +793,44 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         amountInr: 15_000,
       },
     ],
+    revenueDrivers: [
+      {
+        id: 'cafe-rev-covers',
+        label: 'Specialty Coffee, Protein Smoothies & All-Day Bowls',
+        unitPricing: '₹500 avg order',
+        lowerFormula: '500 × ₹500',
+        lowerMonthlyInr: 2_50_000,
+        higherFormula: '800 × ₹500',
+        higherMonthlyInr: 4_00_000,
+      },
+    ],
+    opexItems: [
+      { id: 'cafe-opex-chef', label: 'Café Chefs (×2)', rawSheetLabel: 'Cafe chef*2', monthlyInr: 60_000 },
+      { id: 'cafe-opex-helper', label: 'Barista & Kitchen Helpers (×2)', rawSheetLabel: 'Cafe helper*2', monthlyInr: 50_000 },
+      { id: 'cafe-opex-elec', label: 'Refrigeration & Espresso Power', rawSheetLabel: 'Electricity', monthlyInr: 10_000 },
+    ],
+    monthlyOpexTotalInr: 1_20_000,
+    embeddedRentMonthlyInr: 0,
+    reserveBufferMonthlyInr: 0,
+    profitSplit: {
+      lower: { ownerMonthlyInr: 52_000, investorMonthlyInr: 78_000 },
+      higher: { ownerMonthlyInr: 1_12_000, investorMonthlyInr: 1_68_000 },
+    },
   },
   {
     id: 'physio',
-    code: '04',
+    code: '05',
     sheetTab: 'Physio',
-    title: 'Physio, Rehab & Recovery Suite',
+    title: 'Sports Physio & Clinical Rehab',
+    shortTitle: 'Sports Physio',
     wing: 'Northeast Recovery Threshold',
     mappedZones: ['recovery'],
-    accent: '#3E8E94',
-    status: 'IN_PROGRESS',
-    statusLabel: '9 ITEMS · ENTRY IN PROGRESS',
+    accent: '#C86849',
+    status: 'LOGGED',
+    statusLabel: '7 ITEMS · ₹3.75 L SETUP',
     summary:
-      'Core physiotherapy modalities, 4 treatment beds, and clinical interior fit-out logged; contrast sauna and cold plunge plant entries upcoming.',
-    pendingItems: [
-      'Cedar dry sauna cabin & heater stove',
-      'Chilled volcanic-basalt cold plunge chiller unit',
-    ],
+      'High-efficiency clinical physiotherapy bay with electro-rehab modalities, 4 treatment beds, assessment mirror, AC, and dedicated Sports Physio Doctor — delivering the fastest capital payback on the roof.',
+    pendingItems: ['Shared reception desk integrated with East Recovery corridor'],
     items: [
       {
         id: 'physio-machines',
@@ -509,13 +862,6 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         amountInr: 50_000,
       },
       {
-        id: 'physio-lightboard',
-        label: 'Signage & Cove Light Board',
-        rawSheetLabel: 'light board',
-        group: 'interior',
-        amountInr: 40_000,
-      },
-      {
         id: 'physio-woodwork',
         label: 'Storage & Treatment Room Millwork',
         rawSheetLabel: 'wood work',
@@ -536,18 +882,34 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
         group: 'interior',
         amountInr: 20_000,
       },
+    ],
+    revenueDrivers: [
       {
-        id: 'physio-camera',
-        label: 'Corridor Security Camera',
-        rawSheetLabel: 'camera',
-        group: 'interior',
-        amountInr: 20_000,
+        id: 'physio-rev-sessions',
+        label: 'Clinical Physiotherapy & Mobility Assessments',
+        unitPricing: '₹1,500 / session',
+        lowerFormula: '100 × ₹1,500',
+        lowerMonthlyInr: 1_50_000,
+        higherFormula: '150 × ₹1,500',
+        higherMonthlyInr: 2_25_000,
       },
     ],
+    opexItems: [
+      { id: 'physio-opex-doc', label: 'Lead Sports Physiotherapist (Doctor)', rawSheetLabel: 'Doctor', monthlyInr: 60_000 },
+      { id: 'physio-opex-helper', label: 'Clinic Rehab Assistant / Helper', rawSheetLabel: 'Helper', monthlyInr: 25_000 },
+      { id: 'physio-opex-elec', label: 'Clinic Power & Utilities', rawSheetLabel: 'Electricity', monthlyInr: 10_000 },
+    ],
+    monthlyOpexTotalInr: 95_000,
+    embeddedRentMonthlyInr: 0,
+    reserveBufferMonthlyInr: 0,
+    profitSplit: {
+      lower: { ownerMonthlyInr: 22_000, investorMonthlyInr: 33_000 },
+      higher: { ownerMonthlyInr: 52_000, investorMonthlyInr: 78_000 },
+    },
   },
 ];
 
-/** Compute schedule-level & global totals automatically from ESTIMATE_SCHEDULES. */
+/** Compute schedule-level CapEx stats automatically from ESTIMATE_SCHEDULES. */
 export function getScheduleStats(schedule: EstimateSchedule) {
   let equipmentInr = 0;
   let interiorInr = 0;
@@ -571,7 +933,7 @@ export const SHEET_TOTALS = (() => {
   let equipmentInr = 0;
   let interiorInr = 0;
   let lineItemCount = 0;
-  const byId: Record<string, ReturnType<typeof getScheduleStats>> = {};
+  const byId = {} as Record<SegmentId, ReturnType<typeof getScheduleStats>>;
 
   for (const s of ESTIMATE_SCHEDULES) {
     const st = getScheduleStats(s);
@@ -582,7 +944,7 @@ export const SHEET_TOTALS = (() => {
     lineItemCount += st.itemCount;
   }
 
-  const envelopeMidpointInr = 5_50_00_000; // ₹5.5 Cr midpoint of ₹5–6 Cr envelope
+  const envelopeMidpointInr = 5_50_00_000; // ₹5.5 Cr midpoint of ₹5–6 Cr architectural envelope
   const loggedPctOfEnvelope = Math.round((totalInr / envelopeMidpointInr) * 100);
 
   return {
@@ -591,8 +953,132 @@ export const SHEET_TOTALS = (() => {
     interiorInr,
     lineItemCount,
     loggedPctOfEnvelope,
-    remainingEnvelopeRange: '₹2.11–3.11 Cr',
+    remainingEnvelopeRange: '₹1.77–2.77 Cr',
     byId,
+  };
+})();
+
+function computeScenarioBranch(
+  setupInr: number,
+  monthlyRevInr: number,
+  monthlyOpexInr: number,
+  ownerMonthlyInr: number,
+  investorMonthlyInr: number,
+) {
+  const annualRevInr = monthlyRevInr * 12;
+  const operatingNetMonthlyInr = monthlyRevInr - monthlyOpexInr;
+  const distributableMonthlyInr = ownerMonthlyInr + investorMonthlyInr;
+  const distributableAnnualInr = distributableMonthlyInr * 12;
+  const investorAnnualInr = investorMonthlyInr * 12;
+  const ownerAnnualInr = ownerMonthlyInr * 12;
+
+  const investorRoiPct = setupInr > 0 ? (investorAnnualInr / setupInr) * 100 : 0;
+  const investorPaybackMonths = investorMonthlyInr > 0 ? setupInr / investorMonthlyInr : 0;
+  const investorPaybackYears = investorAnnualInr > 0 ? setupInr / investorAnnualInr : 0;
+  const investor3YrInr = investorAnnualInr * 3;
+  const investor3YrMoic = setupInr > 0 ? investor3YrInr / setupInr : 0;
+
+  const ownerCapexEqYieldPct = setupInr > 0 ? (ownerAnnualInr / setupInr) * 100 : 0;
+  const owner3YrInr = ownerAnnualInr * 3;
+
+  const projectRoiPct = setupInr > 0 ? (distributableAnnualInr / setupInr) * 100 : 0;
+  const projectPaybackMonths = distributableMonthlyInr > 0 ? setupInr / distributableMonthlyInr : 0;
+  const projectPaybackYears = distributableAnnualInr > 0 ? setupInr / distributableAnnualInr : 0;
+
+  return {
+    monthlyRevInr,
+    annualRevInr,
+    operatingNetMonthlyInr,
+    distributableMonthlyInr,
+    distributableAnnualInr,
+    investorMonthlyInr,
+    investorAnnualInr,
+    investorRoiPct,
+    investorPaybackMonths,
+    investorPaybackYears,
+    investor3YrInr,
+    investor3YrMoic,
+    ownerMonthlyInr,
+    ownerAnnualInr,
+    ownerCapexEqYieldPct,
+    owner3YrInr,
+    projectRoiPct,
+    projectPaybackMonths,
+    projectPaybackYears,
+  };
+}
+
+/** Exact per-segment ROI, Investor (60%) & Owner (40%) returns synced with `estimates-updated.xlsx`. */
+export function getSegmentRoi(schedule: EstimateSchedule): SegmentPnlMetrics {
+  const setupInr = SHEET_TOTALS.byId[schedule.id].totalInr;
+  const capexSharePct = SHEET_TOTALS.totalInr > 0 ? (setupInr / SHEET_TOTALS.totalInr) * 100 : 0;
+  const lowerMonthlyRev = schedule.revenueDrivers.reduce((acc, d) => acc + d.lowerMonthlyInr, 0);
+  const higherMonthlyRev = schedule.revenueDrivers.reduce((acc, d) => acc + d.higherMonthlyInr, 0);
+
+  return {
+    setupInr,
+    capexSharePct,
+    monthlyOpexInr: schedule.monthlyOpexTotalInr,
+    annualOpexInr: schedule.monthlyOpexTotalInr * 12,
+    embeddedRentMonthlyInr: schedule.embeddedRentMonthlyInr,
+    reserveBufferMonthlyInr: schedule.reserveBufferMonthlyInr,
+    reserveNote: schedule.reserveNote,
+    lower: computeScenarioBranch(
+      setupInr,
+      lowerMonthlyRev,
+      schedule.monthlyOpexTotalInr,
+      schedule.profitSplit.lower.ownerMonthlyInr,
+      schedule.profitSplit.lower.investorMonthlyInr,
+    ),
+    higher: computeScenarioBranch(
+      setupInr,
+      higherMonthlyRev,
+      schedule.monthlyOpexTotalInr,
+      schedule.profitSplit.higher.ownerMonthlyInr,
+      schedule.profitSplit.higher.investorMonthlyInr,
+    ),
+  };
+}
+
+export const SEGMENT_ROI_MAP: Record<SegmentId, SegmentPnlMetrics> = Object.fromEntries(
+  ESTIMATE_SCHEDULES.map((s) => [s.id, getSegmentRoi(s)]),
+) as Record<SegmentId, SegmentPnlMetrics>;
+
+/** Overall Sanctuary ROI rollup (matches cells I70=11.73L, Q70=24.54L, J83=7.82L, Q81=16.36L). */
+export const OVERALL_ROI: SegmentPnlMetrics = (() => {
+  const setupInr = SHEET_TOTALS.totalInr; // ₹3,23,35,000
+  let monthlyOpexInr = 0;
+  let embeddedRentMonthlyInr = 0;
+  let reserveBufferMonthlyInr = 0;
+  let lowerRev = 0;
+  let higherRev = 0;
+  let lowerOwner = 0;
+  let lowerInvestor = 0;
+  let higherOwner = 0;
+  let higherInvestor = 0;
+
+  for (const s of ESTIMATE_SCHEDULES) {
+    const m = SEGMENT_ROI_MAP[s.id];
+    monthlyOpexInr += m.monthlyOpexInr;
+    embeddedRentMonthlyInr += m.embeddedRentMonthlyInr;
+    reserveBufferMonthlyInr += m.reserveBufferMonthlyInr;
+    lowerRev += m.lower.monthlyRevInr;
+    higherRev += m.higher.monthlyRevInr;
+    lowerOwner += m.lower.ownerMonthlyInr;
+    lowerInvestor += m.lower.investorMonthlyInr;
+    higherOwner += m.higher.ownerMonthlyInr;
+    higherInvestor += m.higher.investorMonthlyInr;
+  }
+
+  return {
+    setupInr,
+    capexSharePct: 100,
+    monthlyOpexInr,
+    annualOpexInr: monthlyOpexInr * 12,
+    embeddedRentMonthlyInr,
+    reserveBufferMonthlyInr,
+    lower: computeScenarioBranch(setupInr, lowerRev, monthlyOpexInr, lowerOwner, lowerInvestor),
+    higher: computeScenarioBranch(setupInr, higherRev, monthlyOpexInr, higherOwner, higherInvestor),
   };
 })();
 
@@ -601,11 +1087,15 @@ export const FINANCIAL_META = {
   loggedToDate: formatInr(SHEET_TOTALS.totalInr),
   loggedExact: formatInrExact(SHEET_TOTALS.totalInr),
   footprint: '~20,000+ sq. ft.',
-  activeZones: '08 Active Zones',
-  sheetNotice: `SYNCED WITH ESTIMATES.XLSX · ${SHEET_TOTALS.lineItemCount} LINE ITEMS (${formatInr(
+  activeZones: '08 Active Zones · 05 Revenue Segments',
+  investorRoiRange: `${formatPct(OVERALL_ROI.lower.investorRoiPct)}–${formatPct(OVERALL_ROI.higher.investorRoiPct)}`,
+  projectRoiRange: `${formatPct(OVERALL_ROI.lower.projectRoiPct)}–${formatPct(OVERALL_ROI.higher.projectRoiPct)}`,
+  investorMonthlyRange: `${formatLakhs(OVERALL_ROI.lower.investorMonthlyInr)}–${formatLakhs(OVERALL_ROI.higher.investorMonthlyInr)}/mo`,
+  ownerMonthlyRange: `${formatLakhs(OVERALL_ROI.lower.ownerMonthlyInr)}–${formatLakhs(OVERALL_ROI.higher.ownerMonthlyInr)}/mo`,
+  sheetNotice: `SYNCED WITH ESTIMATES-UPDATED.XLSX · ${SHEET_TOTALS.lineItemCount} ITEMS (${formatInr(
     SHEET_TOTALS.totalInr,
-  )}) LOGGED · REMAINING CIVIL & ZONE ENTRIES IN PROGRESS`,
-  confirmedNotice: 'VERIFIED BOQ SUMMARY // SUBJECT TO FINAL SITE SURVEY',
+  )}) · 60/40 INVESTOR–OWNER SPLIT`,
+  confirmedNotice: 'VERIFIED BOQ & ROI SUMMARY // SUBJECT TO FINAL SITE SURVEY',
 };
 
 export type ComparisonViewMode = 'side-by-side' | 'base' | 'full';
@@ -627,44 +1117,45 @@ export interface BuildoutOptionSummary {
 export const OPTION_SUMMARIES: Record<'base' | 'full', BuildoutOptionSummary> = {
   base: {
     id: 'base',
-    badge: 'OPTION A // CORE SANCTUARY',
-    title: 'Base Sanctuary Plan',
+    badge: 'OPTION A // ITEMIZED 5-SEGMENT MODEL',
+    title: 'Sheet-Backed Sanctuary Buildout',
     subtitle:
-      '3-Bay Fitness Pavilion, Bali Café, Atelier Salon, Physio/Recovery & Screened Core — anchored by ₹2.89 Cr already itemized in estimates.xlsx.',
-    totalCapex: `${formatInr(SHEET_TOTALS.totalInr)} Logged + Rooftop Civil`,
-    loggedCapex: `${formatInrExact(SHEET_TOTALS.totalInr)} across 4 schedules`,
+      'All 5 revenue-producing departments itemized in estimates-updated.xlsx (₹3.23 Cr Setup CapEx) delivering ₹11.73 L–₹24.54 L/mo to the Investor (60%) and ₹7.82 L–₹16.36 L/mo to the Owner (40%).',
+    totalCapex: `${formatInr(SHEET_TOTALS.totalInr)} Itemized Setup + Shell Civil`,
+    loggedCapex: `${formatInrExact(SHEET_TOTALS.totalInr)} across 5 departments`,
     timelineEstimate: '5–6 Months (Indicative)',
-    revenuePillars: 'Gym · Pilates · Salon · Café · Physio',
-    structuralNote: 'Minimal slab load; north crown finished as a landscaped Bali sun lounge.',
+    revenuePillars: 'Gym · Pilates · Salon · Café · Recovery · Physio',
+    structuralNote:
+      'Includes ₹10 L pool equipment & ₹12.5 L contrast recovery modalities; structural shell & waterproofing quoted after site survey.',
     includedZones: [
-      `Gym Machines, HVAC, Flooring & Interior (${formatInr(SHEET_TOTALS.byId.gym.totalInr)} logged)`,
-      `Atelier Salon & L’Oréal/Kérastase Stock (${formatInr(SHEET_TOTALS.byId.salon.totalInr)} logged)`,
-      `Bali Café Cold-Line & Millwork (${formatInr(SHEET_TOTALS.byId.cafe.totalInr)} logged + pergola pending)`,
-      `Physio / Recovery Suite (${formatInr(SHEET_TOTALS.byId.physio.totalInr)} logged + sauna/plunge pending)`,
-      'South 3-Bay Pavilion Shell, Pilates Fleet & Screened Mechanical Core',
+      `Gym, PT & Pilates Schedule (${formatInr(SHEET_TOTALS.byId.gym.totalInr)} · 43.8%–87.5% Inv. ROI)`,
+      `Atelier Salon & L’Oréal/Kérastase Stock (${formatInr(SHEET_TOTALS.byId.salon.totalInr)} · 31.8%–95.4% Inv. ROI)`,
+      `Contrast Recovery & Swimming Pool Plant (${formatInr(SHEET_TOTALS.byId.recovery.totalInr)} · 36.0%–69.0% Inv. ROI)`,
+      `Wrap-Around Bali Café & Espresso Bar (${formatInr(SHEET_TOTALS.byId.cafe.totalInr)} · 63.0%–135.8% Inv. ROI)`,
+      `Sports Physio & Rehab Clinic (${formatInr(SHEET_TOTALS.byId.physio.totalInr)} · 105.6%–249.6% Inv. ROI)`,
     ],
     excludedOrDeferred: [
-      'North Semicircular Infinity Pool (deferred to Phase 2)',
-      '2-Lane Terracotta EPDM Sky Running Track (stone perimeter walk instead)',
+      '2-Lane Terracotta EPDM Sky Running Track (Option B architectural upgrade)',
+      'Heavy architectural steel/glass pavilion shell & chiller louver facade',
     ],
   },
   full: {
     id: 'full',
-    badge: 'OPTION B // FLAGSHIP VISION',
-    title: 'Full Sanctuary + Infinity Pool & Sky Track',
+    badge: 'OPTION B // FULL ARCHITECTURAL ENVELOPE',
+    title: 'Flagship Sanctuary + Civil Shell & Sky Track',
     subtitle:
-      'Complete rendered vision uniting the ₹2.89 Cr itemized department fit-out with rooftop civil architecture, the North Infinity Pool, and 2-lane Sky Track.',
-    totalCapex: '~₹5–6 Cr Target Envelope',
-    loggedCapex: `${formatInr(SHEET_TOTALS.totalInr)} Itemized · ${SHEET_TOTALS.remainingEnvelopeRange} Civil & Flagship Headroom`,
+      'Complete architectural monograph scope uniting the ₹3.23 Cr itemized 5-segment engine with rooftop steel-and-glass pavilions, acoustic slab waterproofing, vanishing-edge pool civil works, and the 2-lane Sky Running Track.',
+    totalCapex: '~₹5–6 Cr Master Envelope',
+    loggedCapex: `${formatInr(SHEET_TOTALS.totalInr)} Itemized · ${SHEET_TOTALS.remainingEnvelopeRange} Civil & Track Headroom`,
     timelineEstimate: '7–9 Months (Indicative)',
-    revenuePillars: 'Flagship Club · Pool Deck · Sky Track · Salon · Café',
+    revenuePillars: 'All 5 Sheet Engines + Flagship Membership Pricing Power',
     structuralNote:
-      'Requires structural slab load certification for the north pool basin prior to civil works.',
+      'If total turnkey CapEx reaches ₹5.50 Cr (midpoint), the same ₹1.41 Cr–₹2.94 Cr/yr Investor profit stream still yields 25.6%–53.5% p.a. Investor ROI (42.7%–89.2% Project ROI).',
     includedZones: [
-      `All 4 Itemized Department Schedules (${formatInr(SHEET_TOTALS.totalInr)} logged to date)`,
-      'Semicircular North Infinity Pool with Flush Vanishing Edge',
+      `All 5 Itemized Revenue Schedules (${formatInr(SHEET_TOTALS.totalInr)} logged in estimates-updated.xlsx)`,
+      'North Vanishing-Edge Infinity Pool Civil Basin & Travertine Sun Deck',
       'Continuous 2-Lane Cushioned Terracotta EPDM Sky Running Track',
-      'South 3-Bay Steel/Glass Pavilion, Pilates Fleet & Pergola Canopies',
+      'South 3-Bay Steel/Glass Pavilion Superstructure & Pergola Canopies',
       'Dark-Teak Louver & Living Green Wall Mechanical Core Screening',
     ],
     excludedOrDeferred: [
@@ -689,12 +1180,12 @@ export const COST_COMPARISON_ROWS: CostComparisonRow[] = [
   {
     id: 'gym-schedule',
     code: '01',
-    category: 'Strength & Conditioning Gym Fit-Out',
+    category: 'Strength, PT & Pilates Gym Schedule',
     scopeDetail:
-      '₹1.70 Cr commercial machine fleet + ₹20 L flooring, ₹15 L AC, ₹10 L woodwork, ₹12 L electrical, mirrors & sound (14 sheet items)',
+      '₹1.70 Cr machine fleet + ₹20 L flooring, ₹15 L AC, ₹10 L woodwork, ₹12 L electrical, mirrors & sound · Generates ₹15 L–₹30 L/mo net pool',
     baseCost: formatInr(SHEET_TOTALS.byId.gym.totalInr),
     fullCost: formatInr(SHEET_TOTALS.byId.gym.totalInr),
-    variance: 'Logged in Sheet',
+    variance: 'Logged · 43.8–87.5% ROI',
     statusTone: 'locked',
   },
   {
@@ -702,74 +1193,65 @@ export const COST_COMPARISON_ROWS: CostComparisonRow[] = [
     code: '02',
     category: 'The Atelier Luxury Salon & Spa',
     scopeDetail:
-      'Styling/pedi/wash stations, facial beds, ₹8 L L’Oréal & Kérastase stock + ₹16.5 L mirrors, woodwork, AC & electrical (24 sheet items)',
+      '₹10 L L’Oréal/Kérastase stock, 5 cutting chairs, wash/pedi suites, facial beds + ₹16.5 L interior fit-out · Generates ₹1.5 L–₹4.5 L/mo net pool',
     baseCost: formatInr(SHEET_TOTALS.byId.salon.totalInr),
     fullCost: formatInr(SHEET_TOTALS.byId.salon.totalInr),
-    variance: 'Logged in Sheet',
+    variance: 'Logged · 31.8–95.4% ROI',
+    statusTone: 'locked',
+  },
+  {
+    id: 'recovery-schedule',
+    code: '03',
+    category: 'Contrast Recovery & Swimming Pool Schedule',
+    scopeDetail:
+      '₹10 L swimming pool, ₹5 L cold plunge, ₹4 L infrared sauna, ₹3.5 L red-light therapy + ₹1.5 L civil/plumbing · Generates ₹1.2 L–₹2.3 L/mo net pool',
+    baseCost: formatInr(SHEET_TOTALS.byId.recovery.totalInr),
+    fullCost: formatInr(SHEET_TOTALS.byId.recovery.totalInr),
+    variance: 'Logged · 36.0–69.0% ROI',
     statusTone: 'locked',
   },
   {
     id: 'cafe-schedule',
-    code: '03',
-    category: 'Wrap-Around Bali Café & Bar',
-    scopeDetail:
-      '₹2.55 L chillers, freezer, juicer & prep gear + ₹4.00 L bar woodwork & electrical logged; espresso & pergola seating being added',
-    baseCost: `${formatInr(SHEET_TOTALS.byId.cafe.totalInr)} + Pending`,
-    fullCost: `${formatInr(SHEET_TOTALS.byId.cafe.totalInr)} + Pending`,
-    variance: 'Partial in Sheet',
-    statusTone: 'partial',
-  },
-  {
-    id: 'physio-recovery',
     code: '04',
-    category: 'Physio, Rehab & Contrast Recovery',
+    category: 'Wrap-Around Bali Café & Espresso Bar',
     scopeDetail:
-      '₹2.00 L rehab machines & 4 beds + ₹2.35 L room fit-out logged; cedar sauna & basalt cold-plunge units being added',
-    baseCost: `${formatInr(SHEET_TOTALS.byId.physio.totalInr)} + Pending`,
-    fullCost: `${formatInr(SHEET_TOTALS.byId.physio.totalInr)} + Pending`,
-    variance: 'Partial in Sheet',
-    statusTone: 'partial',
+      '₹4 L espresso & utensils, ₹4 L teak bar woodwork, ₹2 L electrical, chillers, flooring, paint & CCTV · Generates ₹1.3 L–₹2.8 L/mo net pool',
+    baseCost: formatInr(SHEET_TOTALS.byId.cafe.totalInr),
+    fullCost: formatInr(SHEET_TOTALS.byId.cafe.totalInr),
+    variance: 'Logged · 63.0–135.8% ROI',
+    statusTone: 'locked',
   },
   {
-    id: 'pilates-group',
+    id: 'physio-schedule',
     code: '05',
-    category: 'Reformer Pilates & Group Movement Bays',
-    scopeDetail: '8 handcrafted oak Reformer Pilates beds, sprung hardwood deck & studio props',
-    baseCost: 'To Be Entered',
-    fullCost: 'To Be Entered',
-    variance: 'Sheet Pending',
-    statusTone: 'pending',
+    category: 'Sports Physio & Clinical Rehab Suite',
+    scopeDetail:
+      '₹2 L rehab machines & 4 beds + ₹1.75 L clinical room fit-out · Fastest payback (4.8–11.4 mos) · Generates ₹55k–₹1.30 L/mo net pool',
+    baseCost: formatInr(SHEET_TOTALS.byId.physio.totalInr),
+    fullCost: formatInr(SHEET_TOTALS.byId.physio.totalInr),
+    variance: 'Logged · 105.6–249.6% ROI',
+    statusTone: 'locked',
   },
   {
     id: 'rooftop-civil',
     code: '06',
-    category: 'Rooftop Civil Pavilions, Waterproofing & MEP Screen',
+    category: 'Rooftop Architectural Shell, Waterproofing & MEP Louvers',
     scopeDetail:
-      '3-bay glass/steel superstructure, terrace waterproofing, East Promenade & dark-teak/living-wall chiller screening',
+      '3-bay steel/glass pavilion superstructure, stepped pergola canopies, acoustic slab waterproofing & dark-teak chiller core screening',
     baseCost: 'Site Audit Quote',
-    fullCost: 'Site Audit Quote',
+    fullCost: 'Included in ₹5–6 Cr',
     variance: 'Civil Package',
     statusTone: 'pending',
   },
   {
     id: 'sky-track',
     code: '07',
-    category: 'Perimeter 2-Lane EPDM Sky Running Track',
-    scopeDetail: 'Cushioned terracotta EPDM stadium loop, lane markings, glass balustrades & 2700K bollards',
+    category: 'Perimeter 2-Lane EPDM Sky Running Track & Vanishing-Edge Civil',
+    scopeDetail:
+      'Cushioned terracotta EPDM stadium loop, laminated perimeter balustrades, infinity-edge catch basin & 2700K architectural lighting',
     baseCost: '—',
-    fullCost: 'Option B Quote',
-    variance: '+ Option B Delta',
-    statusTone: 'delta',
-    highlightInFull: true,
-  },
-  {
-    id: 'infinity-pool',
-    code: '08',
-    category: 'Semicircular North Infinity Pool & Filtration',
-    scopeDetail: 'Flush vanishing-edge basin inside north crown, Bali stone tile, balancing tank & underwater LEDs',
-    baseCost: '—',
-    fullCost: 'Option B Quote',
-    variance: '+ Option B Delta',
+    fullCost: 'Included in ₹5–6 Cr',
+    variance: '+ Option B Flagship',
     statusTone: 'delta',
     highlightInFull: true,
   },
@@ -785,27 +1267,27 @@ export interface SynergyNode {
 export const SYNERGY_LOOP: SynergyNode[] = [
   {
     step: '01',
-    title: 'Captive + Destination',
-    metric: '100+ Office Pros · 400–500 Cap',
-    detail: 'In-building weekday footfall meets high-LTV destination club members.',
+    title: 'Gym, PT & Pilates Engine',
+    metric: '₹31 L–₹46 L / mo Gross',
+    detail: '40–60 core memberships (₹40k), ₹10–15 L PT book, and 25–35 Pilates packs (₹20k) drive 73–76% of total sanctuary profit.',
   },
   {
     step: '02',
-    title: 'South Fitness & Track',
-    metric: 'Recurring Core Dues',
-    detail: 'Strength, Reformer Pilates, Group Classes, and the sky track anchor daily habits.',
+    title: 'Atelier Salon Cross-Sell',
+    metric: '₹6 L–₹9 L / mo · 200–300 Visits',
+    detail: 'Converts daily fitness traffic and corporate building professionals into ₹3,000 high-margin hair & spa rituals.',
   },
   {
     step: '03',
-    title: 'Physio & Bali Café',
-    metric: 'Daily Recovery & F&B',
-    detail: 'Clinical rehab, contrast recovery, post-workout bowls, and all-day espresso meetings.',
+    title: 'Bali Café Daily Dwell',
+    metric: '₹2.5 L–₹4 L / mo · 63–136% ROI',
+    detail: '500–800 monthly orders at ₹500 avg ticket turn post-workout smoothies and coffee meetings into 8.8–19 mo payback.',
   },
   {
     step: '04',
-    title: 'The Atelier Salon',
-    metric: 'High-Margin Grooming',
-    detail: 'Converts club members and corporate tenants into recurring salon & spa rituals.',
+    title: 'Recovery, Pool & Physio',
+    metric: '₹3 L–₹4.75 L / mo Combined',
+    detail: 'Contrast plunge/sauna (₹1,000/session) and clinical physio (₹1,500/session) complete the retention flywheel.',
   },
 ];
 
@@ -819,21 +1301,23 @@ export interface ProjectMilestone {
 export const NEXT_MILESTONES: ProjectMilestone[] = [
   {
     phase: 'PHASE 01',
-    title: 'Complete Sheet Entries & Site Audit',
+    title: 'Structural Audit & Civil Shell Quote',
     deliverables:
-      'Finalize remaining Café, Pilates, Sauna/Plunge & Rooftop Civil entries alongside structural pool load certification.',
+      'Pair the ₹3.23 Cr 5-department BOQ from estimates-updated.xlsx with rooftop slab certification, waterproofing, and pavilion shell quotes.',
     status: 'IN PROGRESS',
   },
   {
     phase: 'PHASE 02',
-    title: 'Final CAD & Contractor BOQ Lock',
-    deliverables: 'Lock Option A vs. Option B turnkey contracts, waterproofing specs, and MEP tie-ins.',
+    title: '60 / 40 JV Agreement & Contractor Lock',
+    deliverables:
+      'Formalize Investor (60%) & Owner (40%) profit-distribution waterfall, escrow milestones, and Option A vs. Option B turnkey contracts.',
     status: 'UPCOMING',
   },
   {
     phase: 'PHASE 03',
-    title: 'Turnkey Build & Founding Pre-Sale',
-    deliverables: 'Phased pavilion fabrication, chiller screening, equipment commissioning, and member preview.',
+    title: 'Turnkey Fit-Out & Founding Member Pre-Sale',
+    deliverables:
+      'Pre-sell initial 40–60 founding memberships (₹40k) + Pilates packs ahead of opening day to accelerate Month-1 cashflow.',
     status: 'LAUNCH',
   },
 ];

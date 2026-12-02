@@ -23,7 +23,7 @@ export const CHAPTERS: Chapter[] = [
   { id: 'bridge', code: '06', label: 'The Bridge', kicker: 'East spine & screened core', theme: 'dark', zones: ['recovery', 'promenade', 'mep'] },
   { id: 'crown', code: '07', label: 'The Crown', kicker: 'Pool · café · salon', theme: 'dark', zones: ['pool', 'cafe', 'salon'] },
   { id: 'ritual', code: '08', label: 'A Day', kicker: 'Dawn to dusk', theme: 'dark', zones: ACTIVE },
-  { id: 'case', code: '09', label: 'The Case', kicker: 'Options · BOQ · roadmap', theme: 'dark', zones: ACTIVE },
+  { id: 'case', code: '09', label: 'The Case', kicker: 'ROI · Investor & Owner returns · BOQ', theme: 'dark', zones: ACTIVE },
   { id: 'close', code: '10', label: 'Close', kicker: 'Next steps', theme: 'dark', zones: ACTIVE },
 ];
 

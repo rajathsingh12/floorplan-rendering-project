@@ -76,7 +76,7 @@ git push
 ```bash
 context-mode index . --source project:floorplan-rendering-project --exclude node_modules --exclude .git --exclude dist
 ```
-```
+
 
 ## 5. Architectural & Build Standards
 

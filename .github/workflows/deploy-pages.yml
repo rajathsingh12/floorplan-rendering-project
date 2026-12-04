@@ -5,6 +5,16 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      site_state:
+        description: 'Site state override (auto uses PAGES_OFFLINE repo variable)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - live
+          - offline
 
 permissions:
   contents: read
@@ -31,12 +41,21 @@ jobs:
         with:
           enablement: true
 
+      - name: Stage empty offline artifact (when PAGES_OFFLINE=true)
+        if: ${{ github.event.inputs.site_state == 'offline' || (github.event.inputs.site_state != 'live' && vars.PAGES_OFFLINE == 'true') }}
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          touch dist/.nojekyll
+
       - name: Setup pnpm
+        if: ${{ github.event.inputs.site_state == 'live' || (github.event.inputs.site_state != 'offline' && vars.PAGES_OFFLINE != 'true') }}
         uses: pnpm/action-setup@v4
         with:
           version: latest
 
       - name: Setup Node.js
+        if: ${{ github.event.inputs.site_state == 'live' || (github.event.inputs.site_state != 'offline' && vars.PAGES_OFFLINE != 'true') }}
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,9 +63,11 @@ jobs:
           cache-dependency-path: website-v2/pnpm-lock.yaml
 
       - name: Install dependencies
+        if: ${{ github.event.inputs.site_state == 'live' || (github.event.inputs.site_state != 'offline' && vars.PAGES_OFFLINE != 'true') }}
         run: pnpm install --no-frozen-lockfile
 
       - name: Build website-v2 for GitHub Pages subpath
+        if: ${{ github.event.inputs.site_state == 'live' || (github.event.inputs.site_state != 'offline' && vars.PAGES_OFFLINE != 'true') }}
         env:
           VITE_BASE_PATH: /floorplan-rendering-project/
         run: pnpm build

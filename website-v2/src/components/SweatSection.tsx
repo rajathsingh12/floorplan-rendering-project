@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion';
-import { Flame, ShieldCheck, Users, Volume2 } from 'lucide-react';
+import { ShieldCheck, Users, Volume2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { SOUTH_FITNESS_MODULES, type FitnessModule } from '../data/zones';
 import { hud } from '../lib/hud';
@@ -164,12 +164,11 @@ export function SweatSection() {
           </div>
         </div>
 
-        {/* Compact 4-Badge Spec Strip */}
-        <div className="mt-12 grid gap-4 border-t hairline pt-8 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Compact 3-Badge Spec Strip */}
+        <div className="mt-12 grid gap-4 border-t hairline pt-8 sm:grid-cols-3">
           {[
             { icon: Users, label: '400–500 Member Cap', sub: 'Zero peak-hour crowding' },
             { icon: Volume2, label: 'Acoustic Glazing', sub: 'Isolated studio bays' },
-            { icon: Flame, label: '2700K Warm LED', sub: 'No harsh neon lighting' },
             { icon: ShieldCheck, label: 'Frameless Balustrade', sub: 'Unbroken canopy views' },
           ].map((item) => (
             <div key={item.label} className="flex items-center gap-3.5 rounded-[4px] border hairline bg-basalt p-4">

@@ -17,12 +17,14 @@ import {
 import { useState } from 'react';
 import {
   COST_COMPARISON_ROWS,
+  DEPARTMENTAL_SUBTOTAL_ROI,
   ESTIMATE_SCHEDULES,
   FINANCIAL_DATA_STATUS,
   FINANCIAL_META,
   INVESTOR_PROFIT_SHARE_PCT,
   NEXT_MILESTONES,
   OPTION_SUMMARIES,
+  OVERALL_CIVIL_EXTERIOR_WORK,
   OVERALL_ROI,
   OWNER_PROFIT_SHARE_PCT,
   SEGMENT_ROI_MAP,
@@ -139,7 +141,8 @@ export function CaseSection() {
 
   const optSummary = OPTION_SUMMARIES[activeOption];
   const equipPctGlobal = Math.round((SHEET_TOTALS.equipmentInr / SHEET_TOTALS.totalInr) * 100);
-  const interiorPctGlobal = 100 - equipPctGlobal;
+  const interiorPctGlobal = Math.round((SHEET_TOTALS.interiorInr / SHEET_TOTALS.totalInr) * 100);
+  const civilExteriorPctGlobal = 100 - equipPctGlobal - interiorPctGlobal;
   const cadenceSuffix = cadence === 'monthly' ? '/ mo' : '/ yr';
   const altCadenceSuffix = cadence === 'monthly' ? '/ yr' : '/ mo';
   const altCadence: RoiCadence = cadence === 'monthly' ? 'annual' : 'monthly';
@@ -148,8 +151,6 @@ export function CaseSection() {
   const fullEnvelopeInr = 5_50_00_000;
   const fullEnvInvRoiLow = (OVERALL_ROI.lower.investorAnnualInr / fullEnvelopeInr) * 100;
   const fullEnvInvRoiHigh = (OVERALL_ROI.higher.investorAnnualInr / fullEnvelopeInr) * 100;
-  const fullEnvProjRoiLow = (OVERALL_ROI.lower.distributableAnnualInr / fullEnvelopeInr) * 100;
-  const fullEnvProjRoiHigh = (OVERALL_ROI.higher.distributableAnnualInr / fullEnvelopeInr) * 100;
 
   return (
     <section
@@ -178,11 +179,16 @@ export function CaseSection() {
             </h2>
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-stone">
               Synced cell-for-cell with{' '}
-              <code className="font-mono text-xs text-travertine">docs/estimates-updated.xlsx</code>:
-              five itemized operating verticals totaling{' '}
-              <span className="text-travertine">{FINANCIAL_META.loggedToDate}</span> (
-              {FINANCIAL_META.loggedExact}) paired with a transparent{' '}
-              <span className="text-brass">60% Investor / 40% Owner</span> profit-distribution model.
+              <code className="font-mono text-xs text-travertine">
+                docs/estimates-updated-1.xlsx
+              </code>
+              : five itemized operating verticals (
+              <span className="text-travertine">{FINANCIAL_META.departmentalLogged}</span>) plus
+              overall civil, wood, glass &amp; exterior work (
+              <span className="text-travertine">{FINANCIAL_META.civilExteriorLogged}</span>)
+              totaling <span className="text-brass">{FINANCIAL_META.loggedToDate}</span> (
+              {FINANCIAL_META.loggedExact}), paired with a{' '}
+              <span className="text-brass">60% Investor / 40% Owner</span> profit split.
             </p>
           </div>
 
@@ -193,7 +199,8 @@ export function CaseSection() {
                 <div className="flex items-center justify-between gap-2">
                   <p className="eyebrow text-[9.5px] text-brass">Investor ROI (60% Share)</p>
                   <span className="rounded-full bg-brass/15 px-2 py-0.5 font-mono text-[9.5px] text-brass">
-                    13.2–27.6 mo payback
+                    {OVERALL_ROI.higher.investorPaybackMonths.toFixed(1)}–
+                    {OVERALL_ROI.lower.investorPaybackMonths.toFixed(1)} mo payback
                   </span>
                 </div>
                 <p className="display mt-1.5 text-4xl text-travertine md:text-[40px]">
@@ -230,7 +237,10 @@ export function CaseSection() {
               <div className="rounded-[6px] border hairline bg-basalt p-5">
                 <div className="flex items-center justify-between gap-2">
                   <p className="eyebrow text-[9.5px] text-stone">Overall Sanctuary ROI (100%)</p>
-                  <span className="font-mono text-[9.5px] text-brass">7.9–16.5 mo payback</span>
+                  <span className="font-mono text-[9.5px] text-brass">
+                    {OVERALL_ROI.higher.projectPaybackMonths.toFixed(1)}–
+                    {OVERALL_ROI.lower.projectPaybackMonths.toFixed(1)} mo payback
+                  </span>
                 </div>
                 <p className="display mt-1.5 text-4xl text-brass md:text-[40px]">
                   {FINANCIAL_META.projectRoiRange}{' '}
@@ -245,8 +255,8 @@ export function CaseSection() {
               {/* KPI 4: Itemized CapEx */}
               <div className="rounded-[6px] border hairline bg-basalt p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="eyebrow text-[9.5px] text-stone">Itemized Setup CapEx</p>
-                  <span className="font-mono text-[9.5px] text-stone">
+                  <p className="eyebrow text-[9.5px] text-stone">All-In Itemized CapEx</p>
+                  <span className="font-mono text-[9.5px] text-brass">
                     {SHEET_TOTALS.lineItemCount} BOQ rows
                   </span>
                 </div>
@@ -254,7 +264,8 @@ export function CaseSection() {
                   {FINANCIAL_META.loggedToDate}
                 </p>
                 <p className="mt-1.5 font-mono text-[10.5px] text-stone">
-                  {FINANCIAL_META.loggedExact} · {FINANCIAL_META.targetEnvelope} master scope
+                  {FINANCIAL_META.departmentalLogged} 5-dept + {FINANCIAL_META.civilExteriorLogged}{' '}
+                  civil, wood &amp; glass
                 </p>
               </div>
             </div>
@@ -643,17 +654,19 @@ export function CaseSection() {
 
               <div className="rounded-[5px] border border-brass/25 bg-obsidian/70 p-4 lg:col-span-4">
                 <p className="eyebrow text-[9px] text-brass">
-                  STRESS TEST // ON ₹5.50 CR FULL MASTER ENVELOPE
+                  CAPEX RECONCILIATION // ₹3.23 CR + ₹2.00 CR SHELL = ₹5.23 CR
                 </p>
                 <p className="mt-1.5 text-xs leading-relaxed text-stone">
-                  Even after adding ₹2.27 Cr for rooftop civil pavilions &amp; sky track, Investor ROI holds at{' '}
+                  5-dept fit-out alone yields{' '}
                   <span className="font-mono text-travertine">
-                    {formatPct(fullEnvInvRoiLow)}–{formatPct(fullEnvInvRoiHigh)} p.a.
-                  </span>{' '}
-                  and Overall Project ROI at{' '}
-                  <span className="font-mono text-brass">
-                    {formatPct(fullEnvProjRoiLow)}–{formatPct(fullEnvProjRoiHigh)} p.a.
+                    {FINANCIAL_META.deptInvestorRoiRange} Inv. ROI
                   </span>
+                  ; adding <span className="font-mono text-brass">₹2.00 Cr</span> civil, wood, glass
+                  &amp; exterior work (A64:C65) gives{' '}
+                  <span className="font-mono text-travertine">
+                    {FINANCIAL_META.investorRoiRange} Inv. ROI
+                  </span>{' '}
+                  ({formatPct(fullEnvInvRoiLow)}–{formatPct(fullEnvInvRoiHigh)} at ₹5.50 Cr).
                 </p>
               </div>
             </div>
@@ -804,6 +817,68 @@ export function CaseSection() {
                     </tr>
                   );
                 })}
+
+                {/* ROW 06: OVERALL CIVIL, WOOD, GLASS & EXTERIOR WORK (SHEET A64:C65 = ₹2.00 CR) */}
+                <tr className="bg-charcoal/45">
+                  <td className="py-4 pl-5 pr-3 align-top">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10.5px] text-brass">
+                        {OVERALL_CIVIL_EXTERIOR_WORK.code}
+                      </span>
+                      <span className="text-sm font-medium text-travertine">
+                        {OVERALL_CIVIL_EXTERIOR_WORK.title}
+                      </span>
+                      <span className="rounded-full border border-brass/40 bg-brass/10 px-2 py-0.5 font-mono text-[9px] text-brass">
+                        SHEET {OVERALL_CIVIL_EXTERIOR_WORK.sheetCell}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 pl-6 text-[11px] text-stone">
+                      {OVERALL_CIVIL_EXTERIOR_WORK.wing}
+                    </p>
+                  </td>
+
+                  <td className="px-3 py-4 align-top font-mono">
+                    <p className="text-xs font-semibold text-brass">
+                      {formatInr(OVERALL_CIVIL_EXTERIOR_WORK.amountInr)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-stone">
+                      {SHEET_TOTALS.civilExteriorPct.toFixed(1)}% of CapEx
+                    </p>
+                  </td>
+
+                  <td colSpan={2} className="px-3 py-4 align-top font-mono">
+                    <p className="text-xs text-travertine/90">Shared Architectural Envelope</p>
+                    <p className="mt-0.5 text-[10px] text-stone">
+                      Rooftop civil, Balinese woodwork, glass pavilions &amp; exterior shell
+                    </p>
+                  </td>
+
+                  <td colSpan={3} className="py-4 pl-3 pr-5 text-right align-top font-mono">
+                    <p className="text-xs text-stone">
+                      5-Dept Fit-Out Subtotal ({FINANCIAL_META.departmentalLogged}):{' '}
+                      <span className="text-brass">
+                        {formatRoiByScenario(
+                          DEPARTMENTAL_SUBTOTAL_ROI.lower.investorRoiPct,
+                          DEPARTMENTAL_SUBTOTAL_ROI.higher.investorRoiPct,
+                          scenario,
+                        )}{' '}
+                        Inv. ROI
+                      </span>{' '}
+                      ·{' '}
+                      <span className="text-travertine">
+                        {formatRoiByScenario(
+                          DEPARTMENTAL_SUBTOTAL_ROI.lower.projectRoiPct,
+                          DEPARTMENTAL_SUBTOTAL_ROI.higher.projectRoiPct,
+                          scenario,
+                        )}{' '}
+                        Dept. ROI
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-stone">
+                      Included in all-in ₹5.23 Cr denominator below
+                    </p>
+                  </td>
+                </tr>
               </tbody>
 
               {/* OVERALL SANCTUARY Σ FOOTER ROW */}
@@ -815,11 +890,12 @@ export function CaseSection() {
                         Σ
                       </span>
                       <span className="font-sans text-sm font-semibold text-travertine">
-                        Overall Sanctuary ROI (All 5 Segments)
+                        Overall All-In Sanctuary ROI (5 Segments + ₹2.00 Cr Shell)
                       </span>
                     </div>
                     <p className="mt-0.5 pl-7 font-sans text-[11px] text-stone">
-                      Exact match to sheet summary rows 62–83 (₹11.73L–₹24.54L Inv · ₹7.82L–₹16.36L Owner)
+                      ₹3.23 Cr 5-dept + ₹2.00 Cr civil/wood/glass/exterior · Sheet rows 62–83
+                      (₹11.73L–₹24.54L Inv · ₹7.82L–₹16.36L Owner)
                     </p>
                   </td>
 
@@ -906,14 +982,14 @@ export function CaseSection() {
                 03 // DEPARTMENTAL UNIT ECONOMICS, OPEX &amp; CAPEX BOQ
               </p>
               <h3 className="display mt-1.5 text-4xl md:text-5xl">
-                Itemized <em className="text-brass">estimates-updated.xlsx</em> explorer.
+                Itemized <em className="text-brass">estimates-updated-1.xlsx</em> explorer.
               </h3>
             </div>
 
             <div className="inline-flex items-center gap-2 rounded-full border border-brass/35 bg-charcoal px-3.5 py-1.5 eyebrow text-[9px] text-brass">
               <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" strokeWidth={1.25} />
               <span>
-                {SHEET_TOTALS.lineItemCount} CAPEX ITEMS · 5 P&amp;L SCHEDULES SYNCED
+                {SHEET_TOTALS.lineItemCount} CAPEX ITEMS · 5 P&amp;L SCHEDULES + ₹2.00 CR SHELL
               </span>
             </div>
           </div>
@@ -922,7 +998,7 @@ export function CaseSection() {
           <div className="mt-6 rounded-[6px] border hairline bg-basalt p-5 md:p-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-center gap-2 eyebrow text-[10px] text-travertine">
-                <span>ITEMIZED SETUP CAPEX AGAINST ₹5–6 CR MASTER ENVELOPE</span>
+                <span>ALL-IN ITEMIZED CAPEX AGAINST ₹5–6 CR MASTER ENVELOPE</span>
               </div>
               <span className="font-mono text-xs text-brass">
                 ~{SHEET_TOTALS.loggedPctOfEnvelope}% ITEMIZED ({FINANCIAL_META.loggedExact})
@@ -946,36 +1022,101 @@ export function CaseSection() {
               })}
               <div
                 style={{
+                  width: `${(SHEET_TOTALS.civilExteriorInr / 5_50_00_000) * 100}%`,
+                  backgroundColor: OVERALL_CIVIL_EXTERIOR_WORK.accent,
+                }}
+                title={`${OVERALL_CIVIL_EXTERIOR_WORK.title}: ${formatInr(SHEET_TOTALS.civilExteriorInr)}`}
+                className="h-full border-l border-obsidian/60 transition-opacity hover:opacity-85"
+              />
+              <div
+                style={{
                   backgroundImage:
                     'repeating-linear-gradient(135deg, rgba(200,162,100,0.18) 0px, rgba(200,162,100,0.18) 6px, transparent 6px, transparent 12px)',
                 }}
                 className="h-full flex-1 rounded-r-full"
-                title="Remaining headroom for Rooftop Civil Shell & 2-Lane Sky Track"
+                title="Remaining headroom for 2-Lane Sky Track & Contingency"
               />
             </div>
 
-            <div className="mt-4 grid gap-4 border-t hairline pt-4 sm:grid-cols-3">
+            <div className="mt-4 grid gap-4 border-t hairline pt-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <p className="eyebrow text-[9px] text-stone">Machines, Pool, Modalities &amp; Stock</p>
                 <p className="mt-1 font-mono text-sm text-travertine">
                   {formatInr(SHEET_TOTALS.equipmentInr)}{' '}
-                  <span className="text-xs text-brass">({equipPctGlobal}% of setup)</span>
+                  <span className="text-xs text-brass">({equipPctGlobal}% of CapEx)</span>
                 </p>
               </div>
               <div>
-                <p className="eyebrow text-[9px] text-stone">Interior, Flooring, HVAC &amp; MEP</p>
+                <p className="eyebrow text-[9px] text-stone">Dept. Interior, Flooring, HVAC &amp; MEP</p>
                 <p className="mt-1 font-mono text-sm text-travertine">
                   {formatInr(SHEET_TOTALS.interiorInr)}{' '}
-                  <span className="text-xs text-stone">({interiorPctGlobal}% of setup)</span>
+                  <span className="text-xs text-stone">({interiorPctGlobal}% of CapEx)</span>
                 </p>
               </div>
               <div>
-                <p className="eyebrow text-[9px] text-stone">Remaining Civil Shell &amp; Sky Track</p>
-                <p className="mt-1 font-mono text-sm text-brass">
-                  {SHEET_TOTALS.remainingEnvelopeRange}{' '}
-                  <span className="text-xs text-stone">(Master envelope headroom)</span>
+                <p className="eyebrow text-[9px] text-brass">
+                  Overall Civil, Wood, Glass &amp; Exterior
+                </p>
+                <p className="mt-1 font-mono text-sm font-semibold text-brass">
+                  {formatInr(SHEET_TOTALS.civilExteriorInr)}{' '}
+                  <span className="text-xs text-stone">
+                    ({civilExteriorPctGlobal}% · A64:C65)
+                  </span>
                 </p>
               </div>
+              <div>
+                <p className="eyebrow text-[9px] text-stone">Sky Track &amp; Buffer Headroom</p>
+                <p className="mt-1 font-mono text-sm text-travertine">
+                  {SHEET_TOTALS.remainingEnvelopeRange}{' '}
+                  <span className="text-xs text-stone">(to ₹5.5–6 Cr)</span>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 06 // SANCTUARY-WIDE CIVIL, WOOD, GLASS & EXTERIOR PACKAGE BANNER (A64:C65 = ₹2.00 CR) */}
+          <div className="mt-5 rounded-[6px] border border-brass/40 bg-charcoal p-5 md:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="max-w-3xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] text-brass">
+                    {OVERALL_CIVIL_EXTERIOR_WORK.code} // SANCTUARY SHELL &amp; EXTERIOR PACKAGE
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-palm/25 px-2.5 py-0.5 font-mono text-[9px] text-[#8BC49E]">
+                    <CheckCircle2 className="h-2.5 w-2.5" strokeWidth={1.5} />
+                    {OVERALL_CIVIL_EXTERIOR_WORK.statusLabel}
+                  </span>
+                </div>
+                <h4 className="display mt-2 text-2xl text-travertine md:text-3xl">
+                  {OVERALL_CIVIL_EXTERIOR_WORK.title}
+                </h4>
+                <p className="mt-1.5 text-xs leading-relaxed text-stone">
+                  {OVERALL_CIVIL_EXTERIOR_WORK.summary}
+                </p>
+              </div>
+
+              <div className="rounded-[5px] border border-brass/35 bg-obsidian/75 px-4 py-3 text-right font-mono">
+                <p className="eyebrow text-[9px] text-stone">Logged Amount (A64:C65)</p>
+                <p className="display mt-1 text-3xl text-brass">
+                  {formatInr(OVERALL_CIVIL_EXTERIOR_WORK.amountInr)}
+                </p>
+                <p className="mt-0.5 text-[10px] text-stone">
+                  {formatInrExact(OVERALL_CIVIL_EXTERIOR_WORK.amountInr)} ·{' '}
+                  {SHEET_TOTALS.civilExteriorPct.toFixed(1)}% of ₹5.23 Cr
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-2.5 border-t hairline pt-4 sm:grid-cols-2 lg:grid-cols-4">
+              {OVERALL_CIVIL_EXTERIOR_WORK.scopeHighlights.map((hl) => (
+                <div
+                  key={hl}
+                  className="flex items-start gap-2 rounded-[4px] border border-travertine/8 bg-obsidian/55 px-3 py-2 text-xs text-travertine/85"
+                >
+                  <Hammer className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brass" strokeWidth={1.25} />
+                  <span>{hl}</span>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -1328,7 +1469,7 @@ export function CaseSection() {
             <div>
               <p className="eyebrow text-stone">04 // MODULAR SCOPE &amp; ENVELOPE OPTIONS</p>
               <h3 className="display mt-1.5 text-4xl md:text-5xl">
-                Itemized ₹3.23 Cr vs. <em className="text-brass">Master Architectural Envelope</em>
+                Itemized ₹5.23 Cr BOQ vs. <em className="text-brass">Master Architectural Envelope</em>
               </h3>
             </div>
 
@@ -1557,12 +1698,12 @@ export function CaseSection() {
                   </td>
                   {(viewMode === 'side-by-side' || viewMode === 'base') && (
                     <td className="px-4 py-4 text-travertine">
-                      {FINANCIAL_META.loggedToDate} + Shell
+                      {FINANCIAL_META.loggedToDate} All-In
                     </td>
                   )}
                   {(viewMode === 'side-by-side' || viewMode === 'full') && (
                     <td className="px-4 py-4 font-semibold text-brass">
-                      {FINANCIAL_META.loggedToDate} → ~₹5–6 Cr
+                      {FINANCIAL_META.loggedToDate} → ~₹5.5–6 Cr
                     </td>
                   )}
                   <td className="py-4 pl-3 pr-5 text-right text-[10px] text-brass">

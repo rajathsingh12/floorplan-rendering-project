@@ -1,14 +1,16 @@
 /**
  * ============================================================================
- * FINANCIALS, ITEMIZED BOQ & ROI ENGINE (`docs/estimates-updated.xlsx`)
+ * FINANCIALS, ITEMIZED BOQ & ROI ENGINE (`docs/estimates-updated-1.xlsx`)
  * ============================================================================
  *
  * Single source of truth for Chapter 09 (`CaseSection.tsx`).
- * - `ESTIMATE_SCHEDULES` mirrors all 5 segments in `docs/estimates-updated.xlsx`
- *   cell-for-cell (63 line items totaling ₹3,23,35,000 / ₹3.23 Cr).
- * - `SEGMENT_ECONOMICS` & `OVERALL_ROI` mirror every revenue formula, monthly
+ * - `ESTIMATE_SCHEDULES` mirrors all 5 operating segments in `docs/estimates-updated-1.xlsx`
+ *   cell-for-cell (63 departmental line items totaling ₹3,23,35,000 / ₹3.23 Cr).
+ * - `OVERALL_CIVIL_EXTERIOR_WORK` mirrors cells `A64:C65` (`Overall civil,wood,glass and exterior work`
+ *   = ₹2,00,00,000 / ₹2.00 Cr), bringing all-in itemized setup CapEx to ₹5,23,35,000 (₹5.23 Cr, 64 items).
+ * - `SEGMENT_ROI_MAP` & `OVERALL_ROI` mirror every revenue formula, monthly
  *   operating expense row, and 60% Investor / 40% Owner profit-share split
- *   from `docs/estimates-updated.xlsx` (Lower Side & Higher Side scenarios).
+ *   from `docs/estimates-updated-1.xlsx` (Lower Side & Higher Side scenarios).
  */
 
 export type FinancialDataStatus = 'PARTIAL_SHEET_SYNC' | 'CONFIRMED';
@@ -192,8 +194,8 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
     summary:
       'Commercial strength & cardio machine fleet paired with full acoustic flooring, 15-ton HVAC, custom teak millwork, mirrors, electrical distribution, and recurring Membership + PT + Pilates cashflows.',
     pendingItems: [
-      'Perimeter 2-lane terracotta EPDM Sky Running Track civil package',
-      'South 3-bay structural steel/glass shell & acoustic roof deck',
+      'South 3-bay structural wood/glass shell covered under ₹2.00 Cr Overall Civil, Wood, Glass & Exterior package (A64:C65)',
+      'Perimeter 2-lane terracotta EPDM Sky Running Track finish within ₹5–6 Cr master envelope',
     ],
     items: [
       {
@@ -377,7 +379,9 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
     statusLabel: '24 ITEMS · ₹33.95 L SETUP',
     summary:
       'Turnkey grooming & spa schedule — 5 hydraulic styling chairs, pedi/mani suites, 3 facial beds, ₹10 L L’Oréal & Kérastase opening inventory, and fluted-teak interior fit-out.',
-    pendingItems: ['Exterior northwest glass pavilion shell covered under Rooftop Civil'],
+    pendingItems: [
+      'Exterior northwest glass pavilion & woodwork covered under ₹2.00 Cr Overall Civil, Wood, Glass & Exterior package (A64:C65)',
+    ],
     items: [
       {
         id: 'salon-products',
@@ -615,7 +619,7 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
     summary:
       'Newly itemized hydro-thermal recovery schedule combining the ₹10 L swimming pool package, ₹5 L cold plunge, ₹4 L infrared sauna, ₹3.5 L red-light therapy suite, civil works, and plumbing.',
     pendingItems: [
-      'Structural slab load certification & waterproof balance-tank engineering',
+      'Pool structural shell & exterior decking covered under ₹2.00 Cr Overall Civil, Wood, Glass & Exterior package (A64:C65)',
     ],
     items: [
       {
@@ -701,7 +705,7 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
     summary:
       'Expanded café schedule now includes the ₹4 L commercial coffee machine & utensils suite, ₹4 L teak bar woodwork, cold-line chillers, electrical, flooring, paint, and CCTV.',
     pendingItems: [
-      'Outdoor stepped pergola canopy framing & loose Bali lounge furniture',
+      'Stepped pergola woodwork & exterior terrace shell covered under ₹2.00 Cr Overall Civil, Wood, Glass & Exterior package (A64:C65)',
     ],
     items: [
       {
@@ -830,7 +834,9 @@ export const ESTIMATE_SCHEDULES: EstimateSchedule[] = [
     statusLabel: '7 ITEMS · ₹3.75 L SETUP',
     summary:
       'High-efficiency clinical physiotherapy bay with electro-rehab modalities, 4 treatment beds, assessment mirror, AC, and dedicated Sports Physio Doctor — delivering the fastest capital payback on the roof.',
-    pendingItems: ['Shared reception desk integrated with East Recovery corridor'],
+    pendingItems: [
+      'Shared east corridor glazing & exterior shell covered under ₹2.00 Cr Overall Civil, Wood, Glass & Exterior package (A64:C65)',
+    ],
     items: [
       {
         id: 'physio-machines',
@@ -928,32 +934,79 @@ export function getScheduleStats(schedule: EstimateSchedule) {
   };
 }
 
+/**
+ * Sanctuary-wide structural civil, Balinese woodwork, architectural glass & exterior envelope
+ * added in `docs/estimates-updated-1.xlsx` (Sheet1 cells A64:C65 = "2cr").
+ */
+export const OVERALL_CIVIL_EXTERIOR_WORK = {
+  id: 'overall-civil-exterior',
+  code: '06',
+  sheetCell: 'A64:C65',
+  title: 'Overall Civil, Wood, Glass & Exterior Work',
+  shortTitle: 'Civil, Wood & Glass',
+  rawSheetLabel: 'Overall civil,wood,glass and exterior work',
+  amountInr: 2_00_00_000,
+  wing: 'Sanctuary-Wide Rooftop Shell & Exterior Envelope',
+  mappedZones: [
+    'pool',
+    'cafe',
+    'salon',
+    'recovery',
+    'promenade',
+    'track',
+    'group-class',
+    'pilates',
+    'gym',
+  ],
+  accent: '#B59B72',
+  statusLabel: 'SHEET A64:C65 · ₹2.00 CR LOGGED',
+  summary:
+    'Sanctuary-wide rooftop structural civil package, exterior Balinese teak pergolas & millwork, architectural glass pavilions & frameless safety balustrades, slab waterproofing, and dark-teak mechanical core louver screening.',
+  scopeHighlights: [
+    'Rooftop structural civil works, waterproof slab membrane & wet-zone plinths',
+    'Exterior Balinese teak pergolas, louvers & architectural wood cladding',
+    'South 3-bay fitness glass pavilions, northwest salon glazing & frameless balustrades',
+    'Exterior facade finishes, curved east balcony lounge & screened MEP core envelope',
+  ],
+};
+
 export const SHEET_TOTALS = (() => {
-  let totalInr = 0;
+  let departmentalTotalInr = 0;
   let equipmentInr = 0;
   let interiorInr = 0;
-  let lineItemCount = 0;
+  let departmentalItemCount = 0;
   const byId = {} as Record<SegmentId, ReturnType<typeof getScheduleStats>>;
 
   for (const s of ESTIMATE_SCHEDULES) {
     const st = getScheduleStats(s);
     byId[s.id] = st;
-    totalInr += st.totalInr;
+    departmentalTotalInr += st.totalInr;
     equipmentInr += st.equipmentInr;
     interiorInr += st.interiorInr;
-    lineItemCount += st.itemCount;
+    departmentalItemCount += st.itemCount;
   }
+
+  const civilExteriorInr = OVERALL_CIVIL_EXTERIOR_WORK.amountInr; // ₹2,00,00,000
+  const totalInr = departmentalTotalInr + civilExteriorInr; // ₹5,23,35,000 (₹5.23 Cr)
+  const lineItemCount = departmentalItemCount + 1; // 64 items (63 dept + 1 overall civil/wood/glass/exterior)
+  const civilExteriorPct = (civilExteriorInr / totalInr) * 100;
+  const departmentalPct = (departmentalTotalInr / totalInr) * 100;
 
   const envelopeMidpointInr = 5_50_00_000; // ₹5.5 Cr midpoint of ₹5–6 Cr architectural envelope
   const loggedPctOfEnvelope = Math.round((totalInr / envelopeMidpointInr) * 100);
 
   return {
     totalInr,
+    departmentalTotalInr,
+    departmentalItemCount,
+    departmentalPct,
+    civilExteriorInr,
+    civilExteriorPct,
     equipmentInr,
     interiorInr,
     lineItemCount,
     loggedPctOfEnvelope,
-    remainingEnvelopeRange: '₹1.77–2.77 Cr',
+    remainingEnvelopeRange: '₹27–77 L',
     byId,
   };
 })();
@@ -1008,7 +1061,7 @@ function computeScenarioBranch(
   };
 }
 
-/** Exact per-segment ROI, Investor (60%) & Owner (40%) returns synced with `estimates-updated.xlsx`. */
+/** Exact per-segment ROI, Investor (60%) & Owner (40%) returns synced with `estimates-updated-1.xlsx`. */
 export function getSegmentRoi(schedule: EstimateSchedule): SegmentPnlMetrics {
   const setupInr = SHEET_TOTALS.byId[schedule.id].totalInr;
   const capexSharePct = SHEET_TOTALS.totalInr > 0 ? (setupInr / SHEET_TOTALS.totalInr) * 100 : 0;
@@ -1044,9 +1097,7 @@ export const SEGMENT_ROI_MAP: Record<SegmentId, SegmentPnlMetrics> = Object.from
   ESTIMATE_SCHEDULES.map((s) => [s.id, getSegmentRoi(s)]),
 ) as Record<SegmentId, SegmentPnlMetrics>;
 
-/** Overall Sanctuary ROI rollup (matches cells I70=11.73L, Q70=24.54L, J83=7.82L, Q81=16.36L). */
-export const OVERALL_ROI: SegmentPnlMetrics = (() => {
-  const setupInr = SHEET_TOTALS.totalInr; // ₹3,23,35,000
+function buildRollupMetrics(setupInr: number, capexSharePct: number): SegmentPnlMetrics {
   let monthlyOpexInr = 0;
   let embeddedRentMonthlyInr = 0;
   let reserveBufferMonthlyInr = 0;
@@ -1072,7 +1123,7 @@ export const OVERALL_ROI: SegmentPnlMetrics = (() => {
 
   return {
     setupInr,
-    capexSharePct: 100,
+    capexSharePct,
     monthlyOpexInr,
     annualOpexInr: monthlyOpexInr * 12,
     embeddedRentMonthlyInr,
@@ -1080,21 +1131,40 @@ export const OVERALL_ROI: SegmentPnlMetrics = (() => {
     lower: computeScenarioBranch(setupInr, lowerRev, monthlyOpexInr, lowerOwner, lowerInvestor),
     higher: computeScenarioBranch(setupInr, higherRev, monthlyOpexInr, higherOwner, higherInvestor),
   };
-})();
+}
+
+/** 5-Segment Departmental Fit-Out Subtotal ROI (on ₹3,23,35,000 / ₹3.23 Cr before ₹2.00 Cr shell). */
+export const DEPARTMENTAL_SUBTOTAL_ROI: SegmentPnlMetrics = buildRollupMetrics(
+  SHEET_TOTALS.departmentalTotalInr,
+  SHEET_TOTALS.departmentalPct,
+);
+
+/**
+ * Overall All-In Sanctuary ROI rollup against full ₹5,23,35,000 (₹5.23 Cr) CapEx
+ * (₹3.23 Cr 5-segment fit-out + ₹2.00 Cr Overall civil, wood, glass & exterior work at A64:C65,
+ * matched to profit cells I70=11.73L, Q70=24.54L, J83=7.82L, Q81=16.36L).
+ */
+export const OVERALL_ROI: SegmentPnlMetrics = buildRollupMetrics(SHEET_TOTALS.totalInr, 100);
 
 export const FINANCIAL_META = {
   targetEnvelope: '₹5–6 Crore',
   loggedToDate: formatInr(SHEET_TOTALS.totalInr),
   loggedExact: formatInrExact(SHEET_TOTALS.totalInr),
+  departmentalLogged: formatInr(SHEET_TOTALS.departmentalTotalInr),
+  departmentalExact: formatInrExact(SHEET_TOTALS.departmentalTotalInr),
+  civilExteriorLogged: formatInr(SHEET_TOTALS.civilExteriorInr),
+  civilExteriorExact: formatInrExact(SHEET_TOTALS.civilExteriorInr),
   footprint: '~20,000+ sq. ft.',
-  activeZones: '08 Active Zones · 05 Revenue Segments',
+  activeZones: '08 Active Zones · 05 Revenue Segments + Exterior Shell',
   investorRoiRange: `${formatPct(OVERALL_ROI.lower.investorRoiPct)}–${formatPct(OVERALL_ROI.higher.investorRoiPct)}`,
   projectRoiRange: `${formatPct(OVERALL_ROI.lower.projectRoiPct)}–${formatPct(OVERALL_ROI.higher.projectRoiPct)}`,
+  deptInvestorRoiRange: `${formatPct(DEPARTMENTAL_SUBTOTAL_ROI.lower.investorRoiPct)}–${formatPct(DEPARTMENTAL_SUBTOTAL_ROI.higher.investorRoiPct)}`,
+  deptProjectRoiRange: `${formatPct(DEPARTMENTAL_SUBTOTAL_ROI.lower.projectRoiPct)}–${formatPct(DEPARTMENTAL_SUBTOTAL_ROI.higher.projectRoiPct)}`,
   investorMonthlyRange: `${formatLakhs(OVERALL_ROI.lower.investorMonthlyInr)}–${formatLakhs(OVERALL_ROI.higher.investorMonthlyInr)}/mo`,
   ownerMonthlyRange: `${formatLakhs(OVERALL_ROI.lower.ownerMonthlyInr)}–${formatLakhs(OVERALL_ROI.higher.ownerMonthlyInr)}/mo`,
-  sheetNotice: `SYNCED WITH ESTIMATES-UPDATED.XLSX · ${SHEET_TOTALS.lineItemCount} ITEMS (${formatInr(
+  sheetNotice: `SYNCED WITH ESTIMATES-UPDATED-1.XLSX · ${SHEET_TOTALS.lineItemCount} ITEMS (${formatInr(
     SHEET_TOTALS.totalInr,
-  )}) · 60/40 INVESTOR–OWNER SPLIT`,
+  )}: ₹3.23 CR DEPT + ₹2.00 CR CIVIL/EXTERIOR) · 60/40 SPLIT`,
   confirmedNotice: 'VERIFIED BOQ & ROI SUMMARY // SUBJECT TO FINAL SITE SURVEY',
 };
 
@@ -1117,45 +1187,44 @@ export interface BuildoutOptionSummary {
 export const OPTION_SUMMARIES: Record<'base' | 'full', BuildoutOptionSummary> = {
   base: {
     id: 'base',
-    badge: 'OPTION A // ITEMIZED 5-SEGMENT MODEL',
-    title: 'Sheet-Backed Sanctuary Buildout',
+    badge: 'OPTION A // COMPLETE SHEET BOQ (₹5.23 CR)',
+    title: 'All-In Sheet Sanctuary + Civil, Wood & Glass',
     subtitle:
-      'All 5 revenue-producing departments itemized in estimates-updated.xlsx (₹3.23 Cr Setup CapEx) delivering ₹11.73 L–₹24.54 L/mo to the Investor (60%) and ₹7.82 L–₹16.36 L/mo to the Owner (40%).',
-    totalCapex: `${formatInr(SHEET_TOTALS.totalInr)} Itemized Setup + Shell Civil`,
-    loggedCapex: `${formatInrExact(SHEET_TOTALS.totalInr)} across 5 departments`,
-    timelineEstimate: '5–6 Months (Indicative)',
+      'Complete ₹5.23 Cr buildout logged in estimates-updated-1.xlsx — combining ₹3.23 Cr across 5 revenue departments with ₹2.00 Cr for overall civil, wood, glass & exterior work (A64:C65), delivering ₹11.73 L–₹24.54 L/mo to the Investor (60%) and ₹7.82 L–₹16.36 L/mo to the Owner (40%).',
+    totalCapex: `${formatInr(SHEET_TOTALS.totalInr)} All-In Sheet CapEx`,
+    loggedCapex: `${formatInr(SHEET_TOTALS.departmentalTotalInr)} 5-dept + ${formatInr(SHEET_TOTALS.civilExteriorInr)} civil/wood/glass`,
+    timelineEstimate: '6–7 Months (Indicative)',
     revenuePillars: 'Gym · Pilates · Salon · Café · Recovery · Physio',
     structuralNote:
-      'Includes ₹10 L pool equipment & ₹12.5 L contrast recovery modalities; structural shell & waterproofing quoted after site survey.',
+      'Includes the full ₹2.00 Cr Overall Civil, Wood, Glass & Exterior Work allocation (A64:C65), yielding 26.9%–56.3% p.a. All-In Investor ROI (44.8%–93.8% Project ROI).',
     includedZones: [
-      `Gym, PT & Pilates Schedule (${formatInr(SHEET_TOTALS.byId.gym.totalInr)} · 43.8%–87.5% Inv. ROI)`,
-      `Atelier Salon & L’Oréal/Kérastase Stock (${formatInr(SHEET_TOTALS.byId.salon.totalInr)} · 31.8%–95.4% Inv. ROI)`,
-      `Contrast Recovery & Swimming Pool Plant (${formatInr(SHEET_TOTALS.byId.recovery.totalInr)} · 36.0%–69.0% Inv. ROI)`,
-      `Wrap-Around Bali Café & Espresso Bar (${formatInr(SHEET_TOTALS.byId.cafe.totalInr)} · 63.0%–135.8% Inv. ROI)`,
-      `Sports Physio & Rehab Clinic (${formatInr(SHEET_TOTALS.byId.physio.totalInr)} · 105.6%–249.6% Inv. ROI)`,
+      `Gym, PT & Pilates Schedule (${formatInr(SHEET_TOTALS.byId.gym.totalInr)} · 43.8%–87.5% Segment Inv. ROI)`,
+      `Overall Civil, Wood, Glass & Exterior Work (${formatInr(SHEET_TOTALS.civilExteriorInr)} · Sheet A64:C65)`,
+      `Atelier Salon & L’Oréal/Kérastase Stock (${formatInr(SHEET_TOTALS.byId.salon.totalInr)} · 31.8%–95.4% Segment Inv. ROI)`,
+      `Contrast Recovery & Swimming Pool Plant (${formatInr(SHEET_TOTALS.byId.recovery.totalInr)} · 36.0%–69.0% Segment Inv. ROI)`,
+      `Wrap-Around Bali Café & Sports Physio (${formatInr(SHEET_TOTALS.byId.cafe.totalInr + SHEET_TOTALS.byId.physio.totalInr)} combined)`,
     ],
     excludedOrDeferred: [
-      '2-Lane Terracotta EPDM Sky Running Track (Option B architectural upgrade)',
-      'Heavy architectural steel/glass pavilion shell & chiller louver facade',
+      'Cushioned 2-Lane EPDM Sky Running Track & contingency buffer (Option B ~₹27–77 L headroom)',
     ],
   },
   full: {
     id: 'full',
     badge: 'OPTION B // FULL ARCHITECTURAL ENVELOPE',
-    title: 'Flagship Sanctuary + Civil Shell & Sky Track',
+    title: 'Flagship Sanctuary + 2-Lane Sky Running Track',
     subtitle:
-      'Complete architectural monograph scope uniting the ₹3.23 Cr itemized 5-segment engine with rooftop steel-and-glass pavilions, acoustic slab waterproofing, vanishing-edge pool civil works, and the 2-lane Sky Running Track.',
-    totalCapex: '~₹5–6 Cr Master Envelope',
-    loggedCapex: `${formatInr(SHEET_TOTALS.totalInr)} Itemized · ${SHEET_TOTALS.remainingEnvelopeRange} Civil & Track Headroom`,
+      'Complete ~₹5.5–6.0 Cr flagship scope pairing the ₹5.23 Cr itemized sheet buildout (5 operating verticals + ₹2.00 Cr overall civil, wood, glass & exterior work) with the cushioned 2-lane terracotta EPDM Sky Running Track and contingency buffer.',
+    totalCapex: '~₹5.50–6.00 Cr Master Envelope',
+    loggedCapex: `${formatInr(SHEET_TOTALS.totalInr)} Itemized (${SHEET_TOTALS.loggedPctOfEnvelope}%) · ${SHEET_TOTALS.remainingEnvelopeRange} Track & Buffer`,
     timelineEstimate: '7–9 Months (Indicative)',
     revenuePillars: 'All 5 Sheet Engines + Flagship Membership Pricing Power',
     structuralNote:
-      'If total turnkey CapEx reaches ₹5.50 Cr (midpoint), the same ₹1.41 Cr–₹2.94 Cr/yr Investor profit stream still yields 25.6%–53.5% p.a. Investor ROI (42.7%–89.2% Project ROI).',
+      'Even at ₹5.50 Cr (including extra track & contingency headroom above the ₹5.23 Cr BOQ), Investor ROI holds at 25.6%–53.5% p.a. (42.7%–89.2% Project ROI).',
     includedZones: [
-      `All 5 Itemized Revenue Schedules (${formatInr(SHEET_TOTALS.totalInr)} logged in estimates-updated.xlsx)`,
-      'North Vanishing-Edge Infinity Pool Civil Basin & Travertine Sun Deck',
+      `All 5 Itemized Revenue Schedules (${formatInr(SHEET_TOTALS.departmentalTotalInr)} departmental fit-out)`,
+      `Overall Civil, Wood, Glass & Exterior Work (${formatInr(SHEET_TOTALS.civilExteriorInr)} logged at A64:C65)`,
+      'North Vanishing-Edge Infinity Pool Basin & Stepped Travertine Sun Deck',
       'Continuous 2-Lane Cushioned Terracotta EPDM Sky Running Track',
-      'South 3-Bay Steel/Glass Pavilion Superstructure & Pergola Canopies',
       'Dark-Teak Louver & Living Green Wall Mechanical Core Screening',
     ],
     excludedOrDeferred: [
@@ -1235,23 +1304,23 @@ export const COST_COMPARISON_ROWS: CostComparisonRow[] = [
   {
     id: 'rooftop-civil',
     code: '06',
-    category: 'Rooftop Architectural Shell, Waterproofing & MEP Louvers',
+    category: 'Overall Civil, Wood, Glass & Exterior Work',
     scopeDetail:
-      '3-bay steel/glass pavilion superstructure, stepped pergola canopies, acoustic slab waterproofing & dark-teak chiller core screening',
-    baseCost: 'Site Audit Quote',
-    fullCost: 'Included in ₹5–6 Cr',
-    variance: 'Civil Package',
-    statusTone: 'pending',
+      'Logged in estimates-updated-1.xlsx (cells A64:C65) — rooftop structural civil works, Balinese teak pergolas & woodwork, architectural glass pavilions, balustrades & exterior shell',
+    baseCost: formatInr(SHEET_TOTALS.civilExteriorInr),
+    fullCost: formatInr(SHEET_TOTALS.civilExteriorInr),
+    variance: 'Logged · ₹2.00 Cr Shell',
+    statusTone: 'locked',
   },
   {
     id: 'sky-track',
     code: '07',
-    category: 'Perimeter 2-Lane EPDM Sky Running Track & Vanishing-Edge Civil',
+    category: 'Perimeter 2-Lane EPDM Sky Running Track & Contingency Reserve',
     scopeDetail:
-      'Cushioned terracotta EPDM stadium loop, laminated perimeter balustrades, infinity-edge catch basin & 2700K architectural lighting',
+      'Cushioned terracotta EPDM stadium loop, infinity-edge catch basin detailing & site structural contingency within ₹5–6 Cr envelope',
     baseCost: '—',
-    fullCost: 'Included in ₹5–6 Cr',
-    variance: '+ Option B Flagship',
+    fullCost: SHEET_TOTALS.remainingEnvelopeRange,
+    variance: '+ Option B Headroom',
     statusTone: 'delta',
     highlightInFull: true,
   },
@@ -1301,9 +1370,9 @@ export interface ProjectMilestone {
 export const NEXT_MILESTONES: ProjectMilestone[] = [
   {
     phase: 'PHASE 01',
-    title: 'Structural Audit & Civil Shell Quote',
+    title: 'Structural Audit & ₹2.00 Cr Shell Lock',
     deliverables:
-      'Pair the ₹3.23 Cr 5-department BOQ from estimates-updated.xlsx with rooftop slab certification, waterproofing, and pavilion shell quotes.',
+      'Validate the ₹5.23 Cr BOQ in estimates-updated-1.xlsx (₹3.23 Cr 5-segment fit-out + ₹2.00 Cr overall civil, wood, glass & exterior work) against rooftop slab load certification.',
     status: 'IN PROGRESS',
   },
   {
